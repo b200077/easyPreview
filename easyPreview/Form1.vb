@@ -313,114 +313,135 @@ Partial Public Class Form1
         End If
 
     End Sub
-    Private Sub StartRecordClosePipe()
-        While CheckedListBox1_isCheck("紀錄關閉視窗")
+    '===== Named pipe 通訊 =====
+    ' 檔案 pipe：每個視窗只保留「目前開啟檔案」那一條（"easyPreview <路徑>"），切換路徑時關閉舊的
+    ' 關閉紀錄 pipe：勾選「紀錄關閉視窗」時啟動一次，取消勾選時停止
+    Private Const CloseRecordPipeName As String = "easyPreview CloseRecord"
+    Private filePipeName As String = Nothing
+    Private filePipeCts As CancellationTokenSource = Nothing
+    Private closeRecordCts As CancellationTokenSource = Nothing
 
-            Try
-                Using pipeServer As New NamedPipeServerStream("easyPreview CloseRecord", PipeDirection.InOut)
-
-                    pipeServer.WaitForConnection()
-                    'Dim connectTask = pipeServer.WaitForConnectionAsync()
-                    'If Not connectTask.Wait(500) Then
-                    '    Continue While ' 每 0.5 秒檢查一次取消狀態
-                    'End If
-
-
-                    ' 讀取客戶端發送的消息
-                    Using reader As New StreamReader(pipeServer, Encoding.UTF8)
-                        Dim message As String = reader.ReadToEnd()
-                        'Invoke(Sub() 壓縮檔案集合.Items.Add("收到的消息: " & message))
-                        'If Not message.Contains(Me.Text) Then Return
-                        If message.Contains("add") Then
-                            Dim payload As String = message.Split({"@"c}, 2)(1)
-                            Dim newitems As String() = payload.Split({Environment.NewLine}, StringSplitOptions.RemoveEmptyEntries).
-                                Where(Function(item) Not item.EndsWith("開啟.trf")).ToArray()
-                            Invoke(Sub()
-                                       If Not newitems.Any() Then Return
-                                       targetList = FileCollection
-                                       AddItem(newitems)
-                                   End Sub)
-                        End If
-                    End Using
-                End Using
-            Catch ex As Exception
-                ' 處理可能的錯誤
-                Invoke(Sub() PasswordBox.Items.Add("錯誤: " & ex.Message))
-                'Return
-            End Try
-        End While
-        Invoke(Sub() PasswordBox.Items.Add("停止記錄關閉視窗..."))
+    Private Sub UpdateCloseRecordPipe(enabled As Boolean)
+        If enabled Then
+            If closeRecordCts IsNot Nothing Then Return   ' 已在監聽，避免重複啟動
+            closeRecordCts = New CancellationTokenSource()
+            Dim token As CancellationToken = closeRecordCts.Token
+            Task.Run(Function() RunPipeServerAsync(CloseRecordPipeName, token, AddressOf HandleCloseRecordMessage))
+        ElseIf closeRecordCts IsNot Nothing Then
+            closeRecordCts.Cancel()
+            closeRecordCts = Nothing
+            PasswordBox.Items.Add("停止記錄關閉視窗...")
+        End If
     End Sub
-    Private Sub StartPipeServer(pipename As String)
-        'Dim pipeIndex As Integer = 0 ' 初始索引
-        Try
-            Using checkClient As New NamedPipeClientStream(".", pipename, PipeDirection.InOut)
-                checkClient.Connect(100) ' 嘗試連線 100ms
-                ' 如果能連上，代表已有伺服器在運作，直接退出
-                Using writer As New StreamWriter(checkClient)
-                    writer.AutoFlush = True
-                    writer.Write("ShowWindow")
-                End Using
-                Console.WriteLine("已有其他伺服器啟動，取消啟動本伺服器。")
-                BeginInvoke(Sub() Me.Close())
 
-            End Using
-        Catch ex As Exception
-            Console.WriteLine(ex.Message)
+    Private Sub UpdateFilePipe(currentPath As String)
+        Dim newName As String = If(File.Exists(currentPath), "easyPreview " & currentPath, Nothing)
+        If String.Equals(newName, filePipeName, StringComparison.OrdinalIgnoreCase) Then Return
+        filePipeCts?.Cancel()
+        filePipeCts = Nothing
+        filePipeName = newName
+        If newName Is Nothing Then Return
+        Console.WriteLine(newName)
+        filePipeCts = New CancellationTokenSource()
+        Dim token As CancellationToken = filePipeCts.Token
+        Task.Run(Function() StartFilePipeAsync(newName, token))
+    End Sub
 
-        End Try
-        While True
+    Private Async Function StartFilePipeAsync(pipeName As String, token As CancellationToken) As Task
+        ' 已有其他視窗開著同一個檔案：叫它到前景，本視窗關閉
+        If SendPipeMessage("ShowWindow", pipeName) Then
+            Console.WriteLine("已有其他伺服器啟動，取消啟動本伺服器。")
+            InvokeOnUi(Sub() Me.Close())
+            Return
+        End If
+        Await RunPipeServerAsync(pipeName, token, AddressOf HandleFilePipeMessage)
+    End Function
 
+    ' 共用的 pipe 伺服器迴圈：一次接一個連線，讀完整則訊息後交給 UI 執行緒處理
+    Private Async Function RunPipeServerAsync(pipeName As String, token As CancellationToken, handler As Action(Of String)) As Task
+        While Not token.IsCancellationRequested
+            Dim retryDelay As Integer = 0
             Try
-                ' 動態生成唯一的管道名稱
-
-                'pipeIndex += 1 ' 遞增索引，保證名稱唯一
-                Using pipeServer As New NamedPipeServerStream(pipename, PipeDirection.InOut)
-
-
-                    pipeServer.WaitForConnection()
-
-
-
-                    ' 讀取客戶端發送的消息
-                    Using reader As New StreamReader(pipeServer, Encoding.UTF8)
-                        Dim message As String = reader.ReadToEnd()
-                        Invoke(Sub() SubFileCollection.Items.Add("收到的消息: " & message))
-                        'If Not message.Contains(Me.Text) Then Return
-                        If message.Contains("add") Then
-                            Dim payload As String = message.Split({"@"c}, 2)(1)
-                            Dim newitems As String() = payload.Split({Environment.NewLine}, StringSplitOptions.RemoveEmptyEntries).
-                                Where(Function(item) Not item.EndsWith("開啟.trf")).ToArray()
-                            Invoke(Sub()
-                                       If Not newitems.Any() Then Return
-                                       targetList = FileCollection
-                                       AddItem(newitems)
-                                   End Sub)
-                        ElseIf message.Contains("Download") Then
-                            Invoke(Sub() DownloadButton_Click(New Object, New EventArgs))
-                        ElseIf message.Contains("Next") Then
-                            Dim tebutton As New Button With {
-                                .Text = "next"
-                            }
-                            Invoke(Sub() Next_Page(tebutton, New EventArgs))
-                        ElseIf message.Contains("Previous") Then
-                            Dim tebutton As New Button With {
-                                .Text = "previous"
-                            }
-                            Invoke(Sub() Next_Page(tebutton, New EventArgs))
-                        ElseIf message.Contains("PlayPause") Then
-                            Invoke(Sub() PlayOrPause())
-                        ElseIf message = "ShowWindow" Then
-                            Invoke(Sub() BringToFront(Me))
-                        End If
+                Using pipeServer As New NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous)
+                    ' .NET Framework 的 WaitForConnectionAsync 不一定理會 token，取消時直接關閉 pipe 來中斷等待
+                    Using token.Register(Sub() pipeServer.Dispose())
+                        Await pipeServer.WaitForConnectionAsync()
+                        Dim message As String
+                        Using reader As New StreamReader(pipeServer, Encoding.UTF8)
+                            message = Await reader.ReadToEndAsync()
+                        End Using
+                        InvokeOnUi(Sub() handler(message))
                     End Using
                 End Using
+            Catch ex As Exception When token.IsCancellationRequested
+                Exit While
+            Catch ex As IOException
+                ' 同名 pipe 已被其他視窗佔用：稍後重試，對方關閉後就由本視窗接手
+                retryDelay = 2000
             Catch ex As Exception
-                ' 處理可能的錯誤
-                Invoke(Sub() PasswordBox.Items.Add("錯誤: " & ex.Message))
-                'Return
+                Dim msg As String = ex.Message
+                InvokeOnUi(Sub() PasswordBox.Items.Add("錯誤: " & msg))
+                retryDelay = 500   ' 避免持續出錯時塞爆 UI
             End Try
+            If retryDelay > 0 Then
+                Try
+                    Await Task.Delay(retryDelay, token)
+                Catch ex As OperationCanceledException
+                    Exit While
+                End Try
+            End If
         End While
+    End Function
+
+    Private Sub InvokeOnUi(action As Action)
+        If IsDisposed OrElse Not IsHandleCreated Then Return
+        Try
+            Invoke(action)
+        Catch ex As ObjectDisposedException
+            ' 視窗關閉中，忽略
+        End Try
+    End Sub
+
+    ' 訊息格式：「指令」或「指令@參數」，指令不分大小寫
+    Private Shared Function ParsePipeMessage(message As String) As (Command As String, Payload As String)
+        Dim parts As String() = message.Split({"@"c}, 2)
+        Return (parts(0).Trim().ToLowerInvariant(), If(parts.Length > 1, parts(1), ""))
+    End Function
+
+    Private Sub HandleFilePipeMessage(message As String)
+        Dim msg = ParsePipeMessage(message)
+        Console.WriteLine("收到的消息: " & msg.Command)
+        Select Case msg.Command
+            Case "add"
+                AddPipeItems(msg.Payload)
+            Case "download"
+                DownloadButton_Click(New Object, EventArgs.Empty)
+            Case "next"
+                Next_Page(New Button With {.Text = "next"}, EventArgs.Empty)
+            Case "previous"
+                Next_Page(New Button With {.Text = "previous"}, EventArgs.Empty)
+            Case "playpause"
+                PlayOrPause()
+            Case "showwindow"
+                BringToFront(Me)
+            Case "connect"
+                ' Add_to_record 用來探測此 pipe 是否存在，不需處理
+            Case Else
+                Console.WriteLine("未知的 pipe 指令: " & msg.Command)
+        End Select
+    End Sub
+
+    Private Sub HandleCloseRecordMessage(message As String)
+        Dim msg = ParsePipeMessage(message)
+        If msg.Command = "add" Then AddPipeItems(msg.Payload)
+    End Sub
+
+    Private Sub AddPipeItems(payload As String)
+        Dim newitems As String() = payload.Split({Environment.NewLine}, StringSplitOptions.RemoveEmptyEntries).
+            Where(Function(item) Not item.EndsWith("開啟.trf")).ToArray()
+        If Not newitems.Any() Then Return
+        targetList = FileCollection
+        AddItem(newitems)
     End Sub
     Public Overloads Shared Sub BringToFront(targetForm As Form)
         If targetForm.WindowState = FormWindowState.Minimized Then
@@ -429,12 +450,12 @@ Partial Public Class Form1
         SetForegroundWindow(targetForm.Handle)
     End Sub
 
-    Private Function SendPipeMessage(message As String, Optional file As String = "open_sample")
+    Private Function SendPipeMessage(message As String, Optional file As String = "open_sample") As Boolean
         Using pipeClient As New NamedPipeClientStream(".", file, PipeDirection.InOut)
             Try
                 ' 嘗試在 100ms 內連接到伺服器
                 pipeClient.Connect(100)
-            Catch ex As TimeoutException
+            Catch ex As Exception When TypeOf ex Is TimeoutException OrElse TypeOf ex Is IOException
                 ' 無法連接到伺服器，直接跳出，不發訊息
                 Return False
             End Try
@@ -1731,9 +1752,7 @@ Partial Public Class Form1
             Panel13.Visible = True
             Width = 1412
         End If
-        If CheckedListBox1_isCheck("紀錄關閉視窗") Then
-            Call Task.Run(Sub() StartRecordClosePipe())
-        End If
+        UpdateCloseRecordPipe(CheckedListBox1_isCheck("紀錄關閉視窗"))
         If CheckedListBox1_isCheck("獲取標題") Then
             Call Form2.Get_web_title()
         Else
@@ -1798,11 +1817,7 @@ Partial Public Class Form1
             Add_new_path(PathComboBox, "ori_pathrecord.txt")
             Add_new_path(TargetComboBox, "des_pathrecord.txt")
         End If
-        Dim pipeName As String = "easyPreview " & PathComboBox.Text
-        Console.WriteLine(pipeName)
-        If File.Exists(PathComboBox.Text) Then
-            Call Task.Run(Sub() StartPipeServer(pipeName))
-        End If
+        UpdateFilePipe(PathComboBox.Text)
 
     End Sub
     Private Sub ReadDirectory()
@@ -3853,7 +3868,6 @@ Or NotifyFilters.DirectoryName),
     End Sub
 
 
-    Public Delegate Sub ExampleCallback(lineCount As Integer)
     Private Sub OnChanged(source As Object, e As FileSystemEventArgs)
         'check_order(e.FullPath)
 
@@ -3862,23 +3876,6 @@ Or NotifyFilters.DirectoryName),
 
     End Sub
 
-    Public Function Index_Anothor_Thread(name As String)
-        If (Me.InvokeRequired) Then
-            Dim del As New DelShowMessage(AddressOf Index_Anothor_Thread)
-            Me.Invoke(del, name)
-        Else
-            Thread.Sleep(5000)
-            Dim preview_image As Image = Image.FromFile(name)
-            '將 image 物件指派給 PictureBox 控制項的 Image 屬性
-            PictureBox1.Image = CType(preview_image.Clone, Image)
-            Label15.Text = preview_image.Size.Width & "px " & preview_image.Size.Height & "px"
-            '釋放 image 物件的資源
-            preview_image.Dispose()
-            If Form2.Visible = True Then Form2.PictureBox1.Image = PictureBox1.Image
-            Transform_index_status_to_Form2()
-        End If
-        Return True
-    End Function
     Public Function Combobox3AnothorThread(matchtext As String)
         If (Me.InvokeRequired) Then
             Dim del As New DelShowMessage(AddressOf Combobox3AnothorThread)
