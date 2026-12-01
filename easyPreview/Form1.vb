@@ -1799,7 +1799,11 @@ Partial Public Class Form1
 
         Dim ext As String = Path.GetExtension(PathComboBox.Text)
 
-        If Ext_judge(ext, "文字") Then
+        If Ext_judge(ext, "文字") AndAlso skipReloadAfterSave Then
+            ' SaveTrf 剛把清單寫進這個檔案：清單就是檔案內容，不重新讀取（避免重複項目與重複存檔）
+            Additional_operate(PathComboBox.Text)
+            dataHasRead = True
+        ElseIf Ext_judge(ext, "文字") Then
             If File.Exists(PathComboBox.Text) Then Trf_backup(PathComboBox.Text)
             'OpenFileDialog1.FileName = PathComboBox.Text
             Await Read_text_data(PathComboBox.Text, FileCollection)
@@ -4660,11 +4664,14 @@ Or NotifyFilters.DirectoryName),
     End Sub
 
     Dim savingTrf As Boolean = False
+    Private skipReloadAfterSave As Boolean = False
     Public Sub SaveTrf(dirpath As String, filename As String, append As Boolean, extformat As String)
         If String.IsNullOrEmpty(dirpath) Or String.IsNullOrEmpty(filename) Then Return
         Dim desk As String = dirpath
         'Dim ext_format As String = GroupBox4.Controls.OfType(Of RadioButton)().FirstOrDefault(Function(n) n.Checked).Text
-        Dim record As String = desk & "\" & filename & extformat
+        ' 目錄結尾可能已有 "\"（例如 commonUsed），去掉避免路徑出現 "\\"：
+        ' 否則 Auto Save 用正規化路徑再存一次時 PathComboBox 會被改第二次，觸發重複開 pipe 而把自己關掉
+        Dim record As String = desk.TrimEnd("\"c) & "\" & filename & extformat
         If Not record.EndsWith(".trf") Then Directory.CreateDirectory(record)
         'output_time += 1
         Dim lines As New List(Of String)
@@ -4697,7 +4704,12 @@ Or NotifyFilters.DirectoryName),
         If String.IsNullOrEmpty(SearchTextBox.Text) Then
             If PathComboBox.Text <> record Then
                 '-----------導致速度變慢--------------
-                PathComboBox.Text = record
+                skipReloadAfterSave = True
+                Try
+                    PathComboBox.Text = record
+                Finally
+                    skipReloadAfterSave = False
+                End Try
             End If
         End If
         If Form3.Visible Then
