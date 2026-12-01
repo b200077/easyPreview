@@ -49,8 +49,6 @@ Partial Class Form1
         Me.ContextMenuStrip3 = New System.Windows.Forms.ContextMenuStrip(Me.components)
         Me.Button4 = New System.Windows.Forms.Button()
         Me.Label3 = New System.Windows.Forms.Label()
-        Me.Button5 = New System.Windows.Forms.Button()
-        Me.Button7 = New System.Windows.Forms.Button()
         Me.FileNameComboBox = New System.Windows.Forms.ComboBox()
         Me.Label4 = New System.Windows.Forms.Label()
         Me.Label5 = New System.Windows.Forms.Label()
@@ -59,11 +57,10 @@ Partial Class Form1
         Me.PasswordBox = New System.Windows.Forms.ListBox()
         Me.Button6 = New System.Windows.Forms.Button()
         Me.Button8 = New System.Windows.Forms.Button()
-        Me.Button9 = New System.Windows.Forms.Button()
+        Me.DownloadButton = New System.Windows.Forms.Button()
         Me.ProgressBar1 = New System.Windows.Forms.ProgressBar()
         Me.Label8 = New System.Windows.Forms.Label()
         Me.ExtInput = New System.Windows.Forms.TextBox()
-        Me.TextBox4 = New System.Windows.Forms.TextBox()
         Me.CheckBox5 = New System.Windows.Forms.CheckBox()
         Me.CheckBox6 = New System.Windows.Forms.CheckBox()
         Me.orderComboBox = New System.Windows.Forms.ComboBox()
@@ -72,7 +69,7 @@ Partial Class Form1
         Me.CheckBox10 = New System.Windows.Forms.CheckBox()
         Me.OpenFileDialog1 = New System.Windows.Forms.OpenFileDialog()
         Me.CheckBox11 = New System.Windows.Forms.CheckBox()
-        Me.Button12 = New System.Windows.Forms.Button()
+        Me.RemoveButton3 = New System.Windows.Forms.Button()
         Me.CheckBox9 = New System.Windows.Forms.CheckBox()
         Me.TextBox6 = New System.Windows.Forms.TextBox()
         Me.Label12 = New System.Windows.Forms.Label()
@@ -84,7 +81,6 @@ Partial Class Form1
         Me.Label17 = New System.Windows.Forms.Label()
         Me.Button20 = New System.Windows.Forms.Button()
         Me.Button19 = New System.Windows.Forms.Button()
-        Me.Button21 = New System.Windows.Forms.Button()
         Me.Panel2 = New System.Windows.Forms.Panel()
         Me.Panel5 = New System.Windows.Forms.Panel()
         Me.MessageLabel = New System.Windows.Forms.Label()
@@ -99,6 +95,7 @@ Partial Class Form1
         Me.Panel22 = New System.Windows.Forms.Panel()
         Me.Panel21 = New System.Windows.Forms.Panel()
         Me.Panel19 = New System.Windows.Forms.Panel()
+        Me.Panel10 = New System.Windows.Forms.Panel()
         Me.Panel9 = New System.Windows.Forms.Panel()
         Me.Panel26 = New System.Windows.Forms.Panel()
         Me.Panel30 = New System.Windows.Forms.Panel()
@@ -111,7 +108,7 @@ Partial Class Form1
         Me.RadioButton6 = New System.Windows.Forms.RadioButton()
         Me.RadioButton5 = New System.Windows.Forms.RadioButton()
         Me.RadioButton4 = New System.Windows.Forms.RadioButton()
-        Me.Button11 = New System.Windows.Forms.Button()
+        Me.RemoveButton1 = New System.Windows.Forms.Button()
         Me.Label15 = New System.Windows.Forms.Label()
         Me.videoPanel = New System.Windows.Forms.Panel()
         Me.VideoView1 = New LibVLCSharp.WinForms.VideoView()
@@ -130,7 +127,7 @@ Partial Class Form1
         Me.Panel4 = New System.Windows.Forms.Panel()
         Me.Panel14 = New System.Windows.Forms.Panel()
         Me.Panel3 = New System.Windows.Forms.Panel()
-        Me.Button3 = New System.Windows.Forms.Button()
+        Me.RemoveButton2 = New System.Windows.Forms.Button()
         Me.Panel1 = New System.Windows.Forms.Panel()
         Me.SearchTextBox = New System.Windows.Forms.TextBox()
         Me.Panel28 = New System.Windows.Forms.Panel()
@@ -179,6 +176,7 @@ Partial Class Form1
         Me.Panel22.SuspendLayout()
         Me.Panel21.SuspendLayout()
         Me.Panel19.SuspendLayout()
+        Me.Panel10.SuspendLayout()
         Me.Panel9.SuspendLayout()
         Me.Panel26.SuspendLayout()
         Me.Panel30.SuspendLayout()
@@ -213,18 +211,18 @@ Partial Class Form1
         '
         'ExtList
         '
-        resources.ApplyResources(Me.ExtList, "ExtList")
         Me.ExtList.BackColor = System.Drawing.SystemColors.WindowFrame
+        resources.ApplyResources(Me.ExtList, "ExtList")
         Me.ExtList.ForeColor = System.Drawing.SystemColors.Window
         Me.ExtList.FormattingEnabled = True
         Me.ExtList.Name = "ExtList"
         '
         'FileCollection
         '
-        resources.ApplyResources(Me.FileCollection, "FileCollection")
         Me.FileCollection.AllowDrop = True
         Me.FileCollection.BackColor = System.Drawing.SystemColors.GrayText
         Me.FileCollection.ContextMenuStrip = Me.ContextMenuStrip1
+        resources.ApplyResources(Me.FileCollection, "FileCollection")
         Me.FileCollection.ForeColor = System.Drawing.SystemColors.Window
         Me.FileCollection.FormattingEnabled = True
         Me.FileCollection.Name = "FileCollection"
@@ -232,24 +230,24 @@ Partial Class Form1
         '
         'ContextMenuStrip1
         '
-        resources.ApplyResources(Me.ContextMenuStrip1, "ContextMenuStrip1")
         Me.ContextMenuStrip1.ImageScalingSize = New System.Drawing.Size(20, 20)
         Me.ContextMenuStrip1.Name = "ContextMenuStrip1"
+        resources.ApplyResources(Me.ContextMenuStrip1, "ContextMenuStrip1")
         '
         'ContextMenuStrip2
         '
-        resources.ApplyResources(Me.ContextMenuStrip2, "ContextMenuStrip2")
         Me.ContextMenuStrip2.ImageScalingSize = New System.Drawing.Size(20, 20)
         Me.ContextMenuStrip2.Name = "ContextMenuStrip2"
+        resources.ApplyResources(Me.ContextMenuStrip2, "ContextMenuStrip2")
         '
         'GroupBox2
         '
-        resources.ApplyResources(Me.GroupBox2, "GroupBox2")
         Me.GroupBox2.Controls.Add(Me.SpecialButton)
         Me.GroupBox2.Controls.Add(Me.DeleteButton)
         Me.GroupBox2.Controls.Add(Me.CopyButton)
         Me.GroupBox2.Controls.Add(Me.MoveButton)
         Me.GroupBox2.Controls.Add(Me.OpenButton)
+        resources.ApplyResources(Me.GroupBox2, "GroupBox2")
         Me.GroupBox2.Name = "GroupBox2"
         Me.GroupBox2.TabStop = False
         '
@@ -283,18 +281,18 @@ Partial Class Form1
         '
         'OpenButton
         '
-        resources.ApplyResources(Me.OpenButton, "OpenButton")
         Me.OpenButton.Checked = True
+        resources.ApplyResources(Me.OpenButton, "OpenButton")
         Me.OpenButton.Name = "OpenButton"
         Me.OpenButton.TabStop = True
         Me.OpenButton.UseVisualStyleBackColor = True
         '
         'SubFileCollection
         '
-        resources.ApplyResources(Me.SubFileCollection, "SubFileCollection")
         Me.SubFileCollection.AllowDrop = True
         Me.SubFileCollection.BackColor = System.Drawing.SystemColors.WindowFrame
         Me.SubFileCollection.ContextMenuStrip = Me.ContextMenuStrip3
+        resources.ApplyResources(Me.SubFileCollection, "SubFileCollection")
         Me.SubFileCollection.ForeColor = System.Drawing.SystemColors.Window
         Me.SubFileCollection.FormattingEnabled = True
         Me.SubFileCollection.Name = "SubFileCollection"
@@ -302,9 +300,9 @@ Partial Class Form1
         '
         'ContextMenuStrip3
         '
-        resources.ApplyResources(Me.ContextMenuStrip3, "ContextMenuStrip3")
         Me.ContextMenuStrip3.ImageScalingSize = New System.Drawing.Size(20, 20)
         Me.ContextMenuStrip3.Name = "ContextMenuStrip3"
+        resources.ApplyResources(Me.ContextMenuStrip3, "ContextMenuStrip3")
         '
         'Button4
         '
@@ -316,18 +314,6 @@ Partial Class Form1
         '
         resources.ApplyResources(Me.Label3, "Label3")
         Me.Label3.Name = "Label3"
-        '
-        'Button5
-        '
-        resources.ApplyResources(Me.Button5, "Button5")
-        Me.Button5.Name = "Button5"
-        Me.Button5.UseVisualStyleBackColor = True
-        '
-        'Button7
-        '
-        resources.ApplyResources(Me.Button7, "Button7")
-        Me.Button7.Name = "Button7"
-        Me.Button7.UseVisualStyleBackColor = True
         '
         'FileNameComboBox
         '
@@ -358,8 +344,8 @@ Partial Class Form1
         '
         'PasswordBox
         '
-        resources.ApplyResources(Me.PasswordBox, "PasswordBox")
         Me.PasswordBox.BackColor = System.Drawing.SystemColors.WindowFrame
+        resources.ApplyResources(Me.PasswordBox, "PasswordBox")
         Me.PasswordBox.ForeColor = System.Drawing.SystemColors.Window
         Me.PasswordBox.FormattingEnabled = True
         Me.PasswordBox.Name = "PasswordBox"
@@ -376,11 +362,11 @@ Partial Class Form1
         Me.Button8.Name = "Button8"
         Me.Button8.UseVisualStyleBackColor = True
         '
-        'Button9
+        'DownloadButton
         '
-        resources.ApplyResources(Me.Button9, "Button9")
-        Me.Button9.Name = "Button9"
-        Me.Button9.UseVisualStyleBackColor = True
+        resources.ApplyResources(Me.DownloadButton, "DownloadButton")
+        Me.DownloadButton.Name = "DownloadButton"
+        Me.DownloadButton.UseVisualStyleBackColor = True
         '
         'ProgressBar1
         '
@@ -396,11 +382,6 @@ Partial Class Form1
         '
         resources.ApplyResources(Me.ExtInput, "ExtInput")
         Me.ExtInput.Name = "ExtInput"
-        '
-        'TextBox4
-        '
-        resources.ApplyResources(Me.TextBox4, "TextBox4")
-        Me.TextBox4.Name = "TextBox4"
         '
         'CheckBox5
         '
@@ -427,8 +408,8 @@ Partial Class Form1
         '
         'DataGridView1
         '
-        resources.ApplyResources(Me.DataGridView1, "DataGridView1")
         Me.DataGridView1.ColumnHeadersHeightSizeMode = System.Windows.Forms.DataGridViewColumnHeadersHeightSizeMode.AutoSize
+        resources.ApplyResources(Me.DataGridView1, "DataGridView1")
         Me.DataGridView1.Name = "DataGridView1"
         Me.DataGridView1.RowTemplate.Height = 27
         '
@@ -441,7 +422,6 @@ Partial Class Form1
         'OpenFileDialog1
         '
         Me.OpenFileDialog1.FileName = "OpenFileDialog1"
-        resources.ApplyResources(Me.OpenFileDialog1, "OpenFileDialog1")
         Me.OpenFileDialog1.Multiselect = True
         '
         'CheckBox11
@@ -450,11 +430,11 @@ Partial Class Form1
         Me.CheckBox11.Name = "CheckBox11"
         Me.CheckBox11.UseVisualStyleBackColor = True
         '
-        'Button12
+        'RemoveButton3
         '
-        resources.ApplyResources(Me.Button12, "Button12")
-        Me.Button12.Name = "Button12"
-        Me.Button12.UseVisualStyleBackColor = True
+        resources.ApplyResources(Me.RemoveButton3, "RemoveButton3")
+        Me.RemoveButton3.Name = "RemoveButton3"
+        Me.RemoveButton3.UseVisualStyleBackColor = True
         '
         'CheckBox9
         '
@@ -497,8 +477,8 @@ Partial Class Form1
         '
         'ComboBox7
         '
-        resources.ApplyResources(Me.ComboBox7, "ComboBox7")
         Me.ComboBox7.FormattingEnabled = True
+        resources.ApplyResources(Me.ComboBox7, "ComboBox7")
         Me.ComboBox7.Name = "ComboBox7"
         '
         'Label17
@@ -519,23 +499,16 @@ Partial Class Form1
         Me.Button19.Name = "Button19"
         Me.Button19.UseVisualStyleBackColor = True
         '
-        'Button21
-        '
-        resources.ApplyResources(Me.Button21, "Button21")
-        Me.Button21.Name = "Button21"
-        Me.Button21.UseVisualStyleBackColor = True
-        '
         'Panel2
         '
-        resources.ApplyResources(Me.Panel2, "Panel2")
         Me.Panel2.Controls.Add(Me.Button13)
         Me.Panel2.Controls.Add(Me.Label7)
         Me.Panel2.Controls.Add(Me.Label13)
+        resources.ApplyResources(Me.Panel2, "Panel2")
         Me.Panel2.Name = "Panel2"
         '
         'Panel5
         '
-        resources.ApplyResources(Me.Panel5, "Panel5")
         Me.Panel5.Controls.Add(Me.MessageLabel)
         Me.Panel5.Controls.Add(Me.orderComboBox)
         Me.Panel5.Controls.Add(Me.Button18)
@@ -543,6 +516,7 @@ Partial Class Form1
         Me.Panel5.Controls.Add(Me.FileNameComboBox)
         Me.Panel5.Controls.Add(Me.Label3)
         Me.Panel5.Controls.Add(Me.Label9)
+        resources.ApplyResources(Me.Panel5, "Panel5")
         Me.Panel5.Name = "Panel5"
         '
         'MessageLabel
@@ -552,155 +526,157 @@ Partial Class Form1
         '
         'Panel6
         '
-        resources.ApplyResources(Me.Panel6, "Panel6")
         Me.Panel6.Controls.Add(Me.Panel23)
         Me.Panel6.Controls.Add(Me.Panel24)
         Me.Panel6.Controls.Add(Me.Panel25)
+        resources.ApplyResources(Me.Panel6, "Panel6")
         Me.Panel6.Name = "Panel6"
         '
         'Panel23
         '
-        resources.ApplyResources(Me.Panel23, "Panel23")
         Me.Panel23.Controls.Add(Me.OptionCheckedListBox)
         Me.Panel23.Controls.Add(Me.Label12)
+        resources.ApplyResources(Me.Panel23, "Panel23")
         Me.Panel23.Name = "Panel23"
         '
         'OptionCheckedListBox
         '
-        resources.ApplyResources(Me.OptionCheckedListBox, "OptionCheckedListBox")
         Me.OptionCheckedListBox.BackColor = System.Drawing.SystemColors.WindowFrame
+        resources.ApplyResources(Me.OptionCheckedListBox, "OptionCheckedListBox")
         Me.OptionCheckedListBox.ForeColor = System.Drawing.SystemColors.Window
         Me.OptionCheckedListBox.FormattingEnabled = True
         Me.OptionCheckedListBox.Name = "OptionCheckedListBox"
         '
         'Panel24
         '
-        resources.ApplyResources(Me.Panel24, "Panel24")
         Me.Panel24.Controls.Add(Me.Button4)
-        Me.Panel24.Controls.Add(Me.Button9)
+        Me.Panel24.Controls.Add(Me.DownloadButton)
+        resources.ApplyResources(Me.Panel24, "Panel24")
         Me.Panel24.Name = "Panel24"
         '
         'Panel25
         '
-        resources.ApplyResources(Me.Panel25, "Panel25")
         Me.Panel25.Controls.Add(Me.GroupBox2)
         Me.Panel25.Controls.Add(Me.ComboBox7)
         Me.Panel25.Controls.Add(Me.Label16)
+        resources.ApplyResources(Me.Panel25, "Panel25")
         Me.Panel25.Name = "Panel25"
         '
         'Panel8
         '
-        resources.ApplyResources(Me.Panel8, "Panel8")
         Me.Panel8.Controls.Add(Me.Panel15)
         Me.Panel8.Controls.Add(Me.Panel19)
+        resources.ApplyResources(Me.Panel8, "Panel8")
         Me.Panel8.Name = "Panel8"
         '
         'Panel15
         '
-        resources.ApplyResources(Me.Panel15, "Panel15")
         Me.Panel15.Controls.Add(Me.Panel20)
         Me.Panel15.Controls.Add(Me.Panel22)
         Me.Panel15.Controls.Add(Me.Panel21)
+        resources.ApplyResources(Me.Panel15, "Panel15")
         Me.Panel15.Name = "Panel15"
         '
         'Panel20
         '
-        resources.ApplyResources(Me.Panel20, "Panel20")
         Me.Panel20.Controls.Add(Me.ExtList)
+        resources.ApplyResources(Me.Panel20, "Panel20")
         Me.Panel20.Name = "Panel20"
         '
         'Panel22
         '
-        resources.ApplyResources(Me.Panel22, "Panel22")
         Me.Panel22.Controls.Add(Me.CheckBox11)
         Me.Panel22.Controls.Add(Me.CheckBox10)
+        resources.ApplyResources(Me.Panel22, "Panel22")
         Me.Panel22.Name = "Panel22"
         '
         'Panel21
         '
-        resources.ApplyResources(Me.Panel21, "Panel21")
         Me.Panel21.Controls.Add(Me.Label6)
         Me.Panel21.Controls.Add(Me.CheckBox6)
+        resources.ApplyResources(Me.Panel21, "Panel21")
         Me.Panel21.Name = "Panel21"
         '
         'Panel19
         '
-        resources.ApplyResources(Me.Panel19, "Panel19")
-        Me.Panel19.Controls.Add(Me.Button21)
-        Me.Panel19.Controls.Add(Me.Button5)
-        Me.Panel19.Controls.Add(Me.Button7)
-        Me.Panel19.Controls.Add(Me.TextBox4)
+        Me.Panel19.Controls.Add(Me.Panel10)
         Me.Panel19.Controls.Add(Me.PasswordBox)
-        Me.Panel19.Controls.Add(Me.Label4)
+        resources.ApplyResources(Me.Panel19, "Panel19")
         Me.Panel19.Name = "Panel19"
+        '
+        'Panel10
+        '
+        Me.Panel10.Controls.Add(Me.Label4)
+        resources.ApplyResources(Me.Panel10, "Panel10")
+        Me.Panel10.Name = "Panel10"
         '
         'Panel9
         '
-        resources.ApplyResources(Me.Panel9, "Panel9")
         Me.Panel9.Controls.Add(Me.Panel26)
         Me.Panel9.Controls.Add(Me.Panel30)
         Me.Panel9.Controls.Add(Me.Panel29)
+        resources.ApplyResources(Me.Panel9, "Panel9")
         Me.Panel9.Name = "Panel9"
         '
         'Panel26
         '
-        resources.ApplyResources(Me.Panel26, "Panel26")
         Me.Panel26.Controls.Add(Me.SubFileCollection)
+        resources.ApplyResources(Me.Panel26, "Panel26")
         Me.Panel26.Name = "Panel26"
         '
         'Panel30
         '
-        resources.ApplyResources(Me.Panel30, "Panel30")
         Me.Panel30.Controls.Add(Me.Button19)
         Me.Panel30.Controls.Add(Me.Label5)
         Me.Panel30.Controls.Add(Me.Label17)
+        resources.ApplyResources(Me.Panel30, "Panel30")
         Me.Panel30.Name = "Panel30"
         '
         'Panel29
         '
-        resources.ApplyResources(Me.Panel29, "Panel29")
         Me.Panel29.Controls.Add(Me.CheckBox9)
         Me.Panel29.Controls.Add(Me.TextBox6)
         Me.Panel29.Controls.Add(Me.Label8)
         Me.Panel29.Controls.Add(Me.Button20)
-        Me.Panel29.Controls.Add(Me.Button12)
+        Me.Panel29.Controls.Add(Me.RemoveButton3)
         Me.Panel29.Controls.Add(Me.ProgressBar1)
+        resources.ApplyResources(Me.Panel29, "Panel29")
         Me.Panel29.Name = "Panel29"
         '
         'Panel7
         '
-        resources.ApplyResources(Me.Panel7, "Panel7")
         Me.Panel7.Controls.Add(Me.Panel13)
         Me.Panel7.Controls.Add(Me.Panel6)
+        resources.ApplyResources(Me.Panel7, "Panel7")
         Me.Panel7.Name = "Panel7"
         '
         'Panel13
         '
-        resources.ApplyResources(Me.Panel13, "Panel13")
         Me.Panel13.Controls.Add(Me.Panel16)
         Me.Panel13.Controls.Add(Me.Panel5)
+        resources.ApplyResources(Me.Panel13, "Panel13")
         Me.Panel13.Name = "Panel13"
         '
         'Panel16
         '
-        resources.ApplyResources(Me.Panel16, "Panel16")
         Me.Panel16.Controls.Add(Me.GroupBox3)
-        Me.Panel16.Controls.Add(Me.Button11)
+        Me.Panel16.Controls.Add(Me.RemoveButton1)
         Me.Panel16.Controls.Add(Me.Label15)
         Me.Panel16.Controls.Add(Me.videoPanel)
         Me.Panel16.Controls.Add(Me.DataGridView1)
         Me.Panel16.Controls.Add(Me.WebView21)
         Me.Panel16.Controls.Add(Me.PictureBox1)
         Me.Panel16.Controls.Add(Me.RichTextBox1)
+        resources.ApplyResources(Me.Panel16, "Panel16")
         Me.Panel16.Name = "Panel16"
         '
         'GroupBox3
         '
-        resources.ApplyResources(Me.GroupBox3, "GroupBox3")
         Me.GroupBox3.Controls.Add(Me.Button23)
         Me.GroupBox3.Controls.Add(Me.RadioButton6)
         Me.GroupBox3.Controls.Add(Me.RadioButton5)
         Me.GroupBox3.Controls.Add(Me.RadioButton4)
+        resources.ApplyResources(Me.GroupBox3, "GroupBox3")
         Me.GroupBox3.Name = "GroupBox3"
         Me.GroupBox3.TabStop = False
         '
@@ -731,11 +707,11 @@ Partial Class Form1
         Me.RadioButton4.TabStop = True
         Me.RadioButton4.UseVisualStyleBackColor = True
         '
-        'Button11
+        'RemoveButton1
         '
-        resources.ApplyResources(Me.Button11, "Button11")
-        Me.Button11.Name = "Button11"
-        Me.Button11.UseVisualStyleBackColor = True
+        resources.ApplyResources(Me.RemoveButton1, "RemoveButton1")
+        Me.RemoveButton1.Name = "RemoveButton1"
+        Me.RemoveButton1.UseVisualStyleBackColor = True
         '
         'Label15
         '
@@ -744,21 +720,20 @@ Partial Class Form1
         '
         'videoPanel
         '
-        resources.ApplyResources(Me.videoPanel, "videoPanel")
         Me.videoPanel.Controls.Add(Me.VideoView1)
         Me.videoPanel.Controls.Add(Me.Panel36)
+        resources.ApplyResources(Me.videoPanel, "videoPanel")
         Me.videoPanel.Name = "videoPanel"
         '
         'VideoView1
         '
-        resources.ApplyResources(Me.VideoView1, "VideoView1")
         Me.VideoView1.BackColor = System.Drawing.Color.Black
+        resources.ApplyResources(Me.VideoView1, "VideoView1")
         Me.VideoView1.MediaPlayer = Nothing
         Me.VideoView1.Name = "VideoView1"
         '
         'Panel36
         '
-        resources.ApplyResources(Me.Panel36, "Panel36")
         Me.Panel36.Controls.Add(Me.Label11)
         Me.Panel36.Controls.Add(Me.ComboBox5)
         Me.Panel36.Controls.Add(Me.ProgressBar2)
@@ -766,6 +741,7 @@ Partial Class Form1
         Me.Panel36.Controls.Add(Me.Button24)
         Me.Panel36.Controls.Add(Me.TrackBar1)
         Me.Panel36.Controls.Add(Me.Button25)
+        resources.ApplyResources(Me.Panel36, "Panel36")
         Me.Panel36.Name = "Panel36"
         '
         'Label11
@@ -812,111 +788,111 @@ Partial Class Form1
         '
         'WebView21
         '
-        resources.ApplyResources(Me.WebView21, "WebView21")
         Me.WebView21.AllowExternalDrop = True
         Me.WebView21.CreationProperties = Nothing
         Me.WebView21.DefaultBackgroundColor = System.Drawing.Color.White
+        resources.ApplyResources(Me.WebView21, "WebView21")
         Me.WebView21.Name = "WebView21"
         Me.WebView21.ZoomFactor = 1.0R
         '
         'PictureBox1
         '
-        resources.ApplyResources(Me.PictureBox1, "PictureBox1")
         Me.PictureBox1.ContextMenuStrip = Me.ContextMenuStrip2
+        resources.ApplyResources(Me.PictureBox1, "PictureBox1")
         Me.PictureBox1.Name = "PictureBox1"
         Me.PictureBox1.TabStop = False
         '
         'RichTextBox1
         '
-        resources.ApplyResources(Me.RichTextBox1, "RichTextBox1")
         Me.RichTextBox1.BackColor = System.Drawing.SystemColors.WindowFrame
+        resources.ApplyResources(Me.RichTextBox1, "RichTextBox1")
         Me.RichTextBox1.ForeColor = System.Drawing.SystemColors.Info
         Me.RichTextBox1.Name = "RichTextBox1"
         '
         'Panel12
         '
-        resources.ApplyResources(Me.Panel12, "Panel12")
         Me.Panel12.Controls.Add(Me.Panel4)
         Me.Panel12.Controls.Add(Me.Panel8)
+        resources.ApplyResources(Me.Panel12, "Panel12")
         Me.Panel12.Name = "Panel12"
         '
         'Panel4
         '
-        resources.ApplyResources(Me.Panel4, "Panel4")
         Me.Panel4.Controls.Add(Me.Panel14)
         Me.Panel4.Controls.Add(Me.Panel9)
+        resources.ApplyResources(Me.Panel4, "Panel4")
         Me.Panel4.Name = "Panel4"
         '
         'Panel14
         '
-        resources.ApplyResources(Me.Panel14, "Panel14")
         Me.Panel14.Controls.Add(Me.Panel3)
         Me.Panel14.Controls.Add(Me.Panel1)
         Me.Panel14.Controls.Add(Me.Panel2)
+        resources.ApplyResources(Me.Panel14, "Panel14")
         Me.Panel14.Name = "Panel14"
         '
         'Panel3
         '
-        resources.ApplyResources(Me.Panel3, "Panel3")
-        Me.Panel3.Controls.Add(Me.Button3)
+        Me.Panel3.Controls.Add(Me.RemoveButton2)
         Me.Panel3.Controls.Add(Me.FileCollection)
+        resources.ApplyResources(Me.Panel3, "Panel3")
         Me.Panel3.Name = "Panel3"
         '
-        'Button3
+        'RemoveButton2
         '
-        resources.ApplyResources(Me.Button3, "Button3")
-        Me.Button3.Name = "Button3"
-        Me.Button3.UseVisualStyleBackColor = True
+        resources.ApplyResources(Me.RemoveButton2, "RemoveButton2")
+        Me.RemoveButton2.Name = "RemoveButton2"
+        Me.RemoveButton2.UseVisualStyleBackColor = True
         '
         'Panel1
         '
-        resources.ApplyResources(Me.Panel1, "Panel1")
         Me.Panel1.Controls.Add(Me.SearchTextBox)
         Me.Panel1.Controls.Add(Me.Panel28)
         Me.Panel1.Controls.Add(Me.Panel27)
+        resources.ApplyResources(Me.Panel1, "Panel1")
         Me.Panel1.Name = "Panel1"
         '
         'SearchTextBox
         '
-        resources.ApplyResources(Me.SearchTextBox, "SearchTextBox")
         Me.SearchTextBox.BackColor = System.Drawing.SystemColors.WindowFrame
+        resources.ApplyResources(Me.SearchTextBox, "SearchTextBox")
         Me.SearchTextBox.Name = "SearchTextBox"
         '
         'Panel28
         '
-        resources.ApplyResources(Me.Panel28, "Panel28")
         Me.Panel28.Controls.Add(Me.Button8)
         Me.Panel28.Controls.Add(Me.Button6)
+        resources.ApplyResources(Me.Panel28, "Panel28")
         Me.Panel28.Name = "Panel28"
         '
         'Panel27
         '
-        resources.ApplyResources(Me.Panel27, "Panel27")
         Me.Panel27.Controls.Add(Me.CheckBox5)
+        resources.ApplyResources(Me.Panel27, "Panel27")
         Me.Panel27.Name = "Panel27"
         '
         'Panel17
         '
-        resources.ApplyResources(Me.Panel17, "Panel17")
         Me.Panel17.Controls.Add(Me.Panel31)
         Me.Panel17.Controls.Add(Me.Panel11)
+        resources.ApplyResources(Me.Panel17, "Panel17")
         Me.Panel17.Name = "Panel17"
         '
         'Panel31
         '
-        resources.ApplyResources(Me.Panel31, "Panel31")
         Me.Panel31.Controls.Add(Me.Panel34)
         Me.Panel31.Controls.Add(Me.Panel35)
         Me.Panel31.Controls.Add(Me.Panel33)
+        resources.ApplyResources(Me.Panel31, "Panel31")
         Me.Panel31.Name = "Panel31"
         '
         'Panel34
         '
-        resources.ApplyResources(Me.Panel34, "Panel34")
         Me.Panel34.Controls.Add(Me.Button16)
         Me.Panel34.Controls.Add(Me.Button2)
         Me.Panel34.Controls.Add(Me.Button17)
         Me.Panel34.Controls.Add(Me.Button1)
+        resources.ApplyResources(Me.Panel34, "Panel34")
         Me.Panel34.Name = "Panel34"
         '
         'Button16
@@ -945,15 +921,15 @@ Partial Class Form1
         '
         'Panel35
         '
-        resources.ApplyResources(Me.Panel35, "Panel35")
         Me.Panel35.Controls.Add(Me.PathComboBox)
         Me.Panel35.Controls.Add(Me.TargetComboBox)
+        resources.ApplyResources(Me.Panel35, "Panel35")
         Me.Panel35.Name = "Panel35"
         '
         'PathComboBox
         '
-        resources.ApplyResources(Me.PathComboBox, "PathComboBox")
         Me.PathComboBox.AllowDrop = True
+        resources.ApplyResources(Me.PathComboBox, "PathComboBox")
         Me.PathComboBox.BackColor = System.Drawing.SystemColors.WindowFrame
         Me.PathComboBox.ForeColor = System.Drawing.SystemColors.Window
         Me.PathComboBox.FormattingEnabled = True
@@ -961,8 +937,8 @@ Partial Class Form1
         '
         'TargetComboBox
         '
-        resources.ApplyResources(Me.TargetComboBox, "TargetComboBox")
         Me.TargetComboBox.AllowDrop = True
+        resources.ApplyResources(Me.TargetComboBox, "TargetComboBox")
         Me.TargetComboBox.BackColor = System.Drawing.SystemColors.WindowFrame
         Me.TargetComboBox.ForeColor = System.Drawing.SystemColors.Window
         Me.TargetComboBox.FormattingEnabled = True
@@ -970,9 +946,9 @@ Partial Class Form1
         '
         'Panel33
         '
-        resources.ApplyResources(Me.Panel33, "Panel33")
         Me.Panel33.Controls.Add(Me.Label2)
         Me.Panel33.Controls.Add(Me.Label1)
+        resources.ApplyResources(Me.Panel33, "Panel33")
         Me.Panel33.Name = "Panel33"
         '
         'Label2
@@ -987,13 +963,13 @@ Partial Class Form1
         '
         'Panel11
         '
-        resources.ApplyResources(Me.Panel11, "Panel11")
         Me.Panel11.Controls.Add(Me.Label10)
         Me.Panel11.Controls.Add(Me.SubDirCheckBox)
         Me.Panel11.Controls.Add(Me.nextButton)
         Me.Panel11.Controls.Add(Me.previousButton)
         Me.Panel11.Controls.Add(Me.GroupBox4)
         Me.Panel11.Controls.Add(Me.GroupBox1)
+        resources.ApplyResources(Me.Panel11, "Panel11")
         Me.Panel11.Name = "Panel11"
         '
         'Label10
@@ -1021,10 +997,10 @@ Partial Class Form1
         '
         'GroupBox4
         '
-        resources.ApplyResources(Me.GroupBox4, "GroupBox4")
         Me.GroupBox4.Controls.Add(Me.CheckBox2)
         Me.GroupBox4.Controls.Add(Me.RadioButton11)
         Me.GroupBox4.Controls.Add(Me.RadioButton13)
+        resources.ApplyResources(Me.GroupBox4, "GroupBox4")
         Me.GroupBox4.Name = "GroupBox4"
         Me.GroupBox4.TabStop = False
         '
@@ -1048,12 +1024,12 @@ Partial Class Form1
         '
         'GroupBox1
         '
-        resources.ApplyResources(Me.GroupBox1, "GroupBox1")
         Me.GroupBox1.Controls.Add(Me.RadioButton15)
         Me.GroupBox1.Controls.Add(Me.RadioButton14)
         Me.GroupBox1.Controls.Add(Me.RadioButton2)
         Me.GroupBox1.Controls.Add(Me.RadioButton3)
         Me.GroupBox1.Controls.Add(Me.RadioButton1)
+        resources.ApplyResources(Me.GroupBox1, "GroupBox1")
         Me.GroupBox1.Name = "GroupBox1"
         Me.GroupBox1.TabStop = False
         '
@@ -1092,20 +1068,20 @@ Partial Class Form1
         '
         'Panel18
         '
-        resources.ApplyResources(Me.Panel18, "Panel18")
         Me.Panel18.Controls.Add(Me.Panel7)
         Me.Panel18.Controls.Add(Me.Panel12)
+        resources.ApplyResources(Me.Panel18, "Panel18")
         Me.Panel18.Name = "Panel18"
         '
         'ContextMenuStrip4
         '
-        resources.ApplyResources(Me.ContextMenuStrip4, "ContextMenuStrip4")
         Me.ContextMenuStrip4.Name = "ContextMenuStrip4"
+        resources.ApplyResources(Me.ContextMenuStrip4, "ContextMenuStrip4")
         '
         'Form1
         '
-        resources.ApplyResources(Me, "$this")
         Me.AllowDrop = True
+        resources.ApplyResources(Me, "$this")
         Me.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font
         Me.BackColor = System.Drawing.SystemColors.ControlDarkDark
         Me.Controls.Add(Me.Panel18)
@@ -1133,7 +1109,8 @@ Partial Class Form1
         Me.Panel21.ResumeLayout(False)
         Me.Panel21.PerformLayout()
         Me.Panel19.ResumeLayout(False)
-        Me.Panel19.PerformLayout()
+        Me.Panel10.ResumeLayout(False)
+        Me.Panel10.PerformLayout()
         Me.Panel9.ResumeLayout(False)
         Me.Panel26.ResumeLayout(False)
         Me.Panel30.ResumeLayout(False)
@@ -1188,8 +1165,6 @@ Partial Class Form1
     Friend WithEvents SubFileCollection As ListBox
     Friend WithEvents Button4 As Button
     Friend WithEvents Label3 As Label
-    Friend WithEvents Button5 As Button
-    Friend WithEvents Button7 As Button
     Friend WithEvents FileNameComboBox As ComboBox
     Friend WithEvents Label4 As Label
     Friend WithEvents Label5 As Label
@@ -1199,11 +1174,10 @@ Partial Class Form1
     Friend WithEvents PasswordBox As ListBox
     Friend WithEvents Button6 As Button
     Friend WithEvents Button8 As Button
-    Friend WithEvents Button9 As Button
+    Friend WithEvents DownloadButton As Button
     Friend WithEvents ProgressBar1 As ProgressBar
     Friend WithEvents Label8 As Label
     Friend WithEvents ExtInput As TextBox
-    Friend WithEvents TextBox4 As TextBox
     Friend WithEvents CheckBox5 As CheckBox
     Friend WithEvents CheckBox6 As CheckBox
     Friend WithEvents orderComboBox As ComboBox
@@ -1213,7 +1187,7 @@ Partial Class Form1
     Friend WithEvents OpenFileDialog1 As OpenFileDialog
     Friend WithEvents FolderBrowserDialog2 As System.Windows.Forms.FolderBrowserDialog
     Friend WithEvents CheckBox11 As CheckBox
-    Friend WithEvents Button12 As Button
+    Friend WithEvents RemoveButton3 As Button
     Friend WithEvents CheckBox9 As CheckBox
     Friend WithEvents TextBox6 As TextBox
     Friend WithEvents Button14 As Button
@@ -1231,7 +1205,6 @@ Partial Class Form1
     Friend WithEvents ContextMenuStrip3 As ContextMenuStrip
     Friend WithEvents Button20 As Button
     Friend WithEvents Button19 As Button
-    Friend WithEvents Button21 As Button
     Friend WithEvents Panel2 As Panel
     Friend WithEvents Panel5 As Panel
     Friend WithEvents Panel6 As Panel
@@ -1267,7 +1240,7 @@ Partial Class Form1
     Friend WithEvents Button17 As Button
     Friend WithEvents Button2 As Button
     Friend WithEvents Label15 As Label
-    Friend WithEvents Button11 As Button
+    Friend WithEvents RemoveButton1 As Button
     Friend WithEvents Panel18 As Panel
     Friend WithEvents Panel14 As Panel
     Friend WithEvents Panel3 As Panel
@@ -1311,7 +1284,8 @@ Partial Class Form1
     Friend WithEvents ContextMenuStrip4 As ContextMenuStrip
     Friend WithEvents RichTextBox1 As RichTextBox
     Friend WithEvents Label11 As Label
-    Friend WithEvents Button3 As Button
+    Friend WithEvents RemoveButton2 As Button
+    Friend WithEvents Panel10 As Panel
 End Class
 
 

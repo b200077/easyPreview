@@ -2,11 +2,49 @@
 
 Public Class Form6
     Dim source As List(Of String)
-    Public Sub Form6_setup(s As List(Of String))
+    Private Shared ReadOnly sizeRgx As New Regex("name=([^&]+)")
+    Dim allSource As List(Of String)   ' 全部網址
+
+    Private Function GetSize(url As String) As String
+        Dim m As Match = sizeRgx.Match(url)
+        Return If(m.Success, m.Groups(1).Value, "")
+    End Function
+    'Public Sub Form6_setup(s As List(Of String))
+    '    If s Is Nothing Then Return
+    '    Label1.Text = "共有 " & s.Count & " 項資源，請輸入要下載的數量："
+    '    source = s
+    '    StartPosition = FormStartPosition.CenterScreen
+    'End Sub
+    Public Sub Form6_setup(s As List(Of String), Optional size As String = "large")
         If s Is Nothing Then Return
-        Label1.Text = "共有 " & s.Count & " 項資源，請輸入要下載的數量："
-        source = s
+        allSource = s
         StartPosition = FormStartPosition.CenterScreen
+
+        ' 依網址實際出現的尺寸產生 RadioButton（沒有 name= 的網站就不會有選項）
+        SizePanel.Controls.Clear()
+        For Each sz In s.Select(AddressOf GetSize).Where(Function(x) x <> "").Distinct()
+            Dim rb As New RadioButton With {.Text = sz, .AutoSize = True}
+            AddHandler rb.Click, AddressOf Size_Click
+            SizePanel.Controls.Add(rb)
+        Next
+        SizePanel.Visible = SizePanel.Controls.Count > 0
+
+        ' 預設選傳入的 size；找不到就選第一個
+        Dim radios = SizePanel.Controls.OfType(Of RadioButton)().ToList()
+        Dim target = If(radios.FirstOrDefault(Function(r) r.Text = size), radios.FirstOrDefault())
+        If target IsNot Nothing Then target.Checked = True
+        ApplySize(If(target Is Nothing, "", target.Text))
+    End Sub
+
+    Private Sub Size_Click(sender As Object, e As EventArgs)
+        ApplySize(DirectCast(sender, RadioButton).Text)
+    End Sub
+
+    Private Sub ApplySize(size As String)
+        source = If(String.IsNullOrEmpty(size), allSource,
+                allSource.Where(Function(u) GetSize(u) = size).ToList())
+        Label1.Text = "共有 " & source.Count & " 項資源，請輸入要下載的數量："
+        RadioButton_CheckedChanged(Nothing, Nothing)   ' 同步更新 TextBox1（1 或 1~N）
     End Sub
 
     Private Sub Form6_Load(sender As Object, e As EventArgs) Handles MyBase.Shown

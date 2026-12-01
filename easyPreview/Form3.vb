@@ -3,7 +3,7 @@ Imports System.IO
 
 
 Public Class Form3
-
+    Private AfterRemove As Boolean = False
     Public Sub Form3_Load(sender As System.Object, e As System.EventArgs) Handles MyBase.Load
         For Each RadiobuttonInGroup As RadioButton In GroupBox2.Controls
             AddHandler RadiobuttonInGroup.CheckedChanged, AddressOf Group2_CheckedChanged
@@ -21,6 +21,7 @@ Public Class Form3
             Group1_CheckedChanged(CommonUsedRadioButton, e)
             Group2_CheckedChanged(NewNameRadioButton, e)
             DirectoryNameTextBox.Text = Path.Combine(DirectoryNameTextBox.Text, "個別網站")
+            AfterRemove = True
         End If
         If Form1.CheckedListBox1_isCheck("Combine trf files") Then
             AppendRadioButton.Checked = True
@@ -33,7 +34,11 @@ Public Class Form3
     End Sub
     Public Sub Button1_Click(sender As Object, e As EventArgs) Handles Button1.Click
         Dim ext_format As String = GroupBox4.Controls.OfType(Of RadioButton)().FirstOrDefault(Function(n) n.Checked).Text
-        Form1.saveTrf(DirectoryNameTextBox.Text, FileNameTextBox.Text, Not OverWriteRadioButton.Checked, ext_format)
+        Form1.SaveTrf(DirectoryNameTextBox.Text, FileNameTextBox.Text, Not OverWriteRadioButton.Checked, ext_format)
+        If AfterRemove Then
+            Form1.Remove_Button(sender, e)
+            AfterRemove = False
+        End If
     End Sub
     Public Sub AutoSort(collections As List(Of String), tarlist As ListBox)
         If collections Is Nothing Or tarlist Is Nothing Then Return
@@ -60,9 +65,7 @@ Public Class Form3
             ' 如果有符合的檔案，寫入檔案
             If lines.Count > 0 Then
                 lines.Reverse()
-                Using sw As New StreamWriter(record, True)
-                    sw.WriteLine(String.Join(Environment.NewLine, lines))
-                End Using
+                Form1.Add_to_record(record, lines)
             End If
             collectionsNumber = collections.Count
             If collectionsNumber = 0 Then
@@ -121,10 +124,9 @@ Public Class Form3
                 DirectoryNameTextBox.Text = Form1.PathComboBox.Text
             Case "DesktopRadioButton"
                 DirectoryNameTextBox.Text = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
+            Case "HydrusButton"
+                DirectoryNameTextBox.Text = $"{Form1.commonUsed}Records\hydrus"
         End Select
-    End Sub
-    Private Sub WebRadioButton_CheckedChanged(sender As Object, e As EventArgs)
-
     End Sub
 
     Private Sub Button2_Click(sender As Object, e As EventArgs) Handles Button2.Click

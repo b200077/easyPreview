@@ -45,6 +45,7 @@ Partial Class Form3
         Me.TrfRadioButton = New System.Windows.Forms.RadioButton()
         Me.RadioButton10 = New System.Windows.Forms.RadioButton()
         Me.Button2 = New System.Windows.Forms.Button()
+        Me.HydrusButton = New System.Windows.Forms.RadioButton()
         Me.GroupBox1.SuspendLayout()
         Me.GroupBox2.SuspendLayout()
         Me.GroupBox3.SuspendLayout()
@@ -116,6 +117,7 @@ Partial Class Form3
         '
         'GroupBox1
         '
+        Me.GroupBox1.Controls.Add(Me.HydrusButton)
         Me.GroupBox1.Controls.Add(Me.DesktopRadioButton)
         Me.GroupBox1.Controls.Add(Me.InputRadioButton)
         Me.GroupBox1.Controls.Add(Me.CommonUsedRadioButton)
@@ -124,7 +126,7 @@ Partial Class Form3
         Me.GroupBox1.Margin = New System.Windows.Forms.Padding(2)
         Me.GroupBox1.Name = "GroupBox1"
         Me.GroupBox1.Padding = New System.Windows.Forms.Padding(2)
-        Me.GroupBox1.Size = New System.Drawing.Size(244, 43)
+        Me.GroupBox1.Size = New System.Drawing.Size(273, 43)
         Me.GroupBox1.TabIndex = 6
         Me.GroupBox1.TabStop = False
         Me.GroupBox1.Text = "路徑"
@@ -302,6 +304,17 @@ Partial Class Form3
         Me.Button2.Text = "網頁"
         Me.Button2.UseVisualStyleBackColor = True
         '
+        'HydrusButton
+        '
+        Me.HydrusButton.AutoSize = True
+        Me.HydrusButton.Location = New System.Drawing.Point(214, 19)
+        Me.HydrusButton.Name = "HydrusButton"
+        Me.HydrusButton.Size = New System.Drawing.Size(55, 16)
+        Me.HydrusButton.TabIndex = 6
+        Me.HydrusButton.TabStop = True
+        Me.HydrusButton.Text = "hydrus"
+        Me.HydrusButton.UseVisualStyleBackColor = True
+        '
         'Form3
         '
         Me.AutoScaleDimensions = New System.Drawing.SizeF(6.0!, 12.0!)
@@ -356,4 +369,5 @@ Partial Class Form3
     Friend WithEvents RadioButton15 As RadioButton
     Friend WithEvents DesktopRadioButton As RadioButton
     Friend WithEvents Button2 As Button
+    Friend WithEvents HydrusButton As RadioButton
 End Class

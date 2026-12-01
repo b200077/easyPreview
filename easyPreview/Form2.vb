@@ -11,6 +11,7 @@ Imports Microsoft.Web.WebView2.Core
 Imports Microsoft.Web.WebView2.WinForms
 Imports Mono.Nat
 Imports Newtonsoft.Json
+Imports Newtonsoft.Json.Linq
 
 Module EverythingSearcher
 
@@ -486,14 +487,32 @@ Public Class Form2
             Dim form2Width As Single = standard.Height * imageProportion
             Size = New Size(form2Width, standard.Height)
             locationX = standard.Width - form2Width
+        ElseIf videoPanel.Visible Then
+            ' 依影片比例決定寬度；影片尺寸還拿不到時用 16:9
+            Dim vw As UInteger = 0, vh As UInteger = 0
+            Dim videoProportion As Double = 16.0 / 9.0
+            Try
+                If Form1._mediaPlayer.Size(0, vw, vh) AndAlso vw > 0 AndAlso vh > 0 Then videoProportion = vw / vh
+            Catch
+            End Try
+            Dim extraW As Integer = Width - VideoView1.Width
+            Dim extraH As Integer = Height - VideoView1.Height
+            Dim form2Width As Integer = CInt((standard.Height - extraH) * videoProportion) + extraW
+            If form2Width > standard.Width Then form2Width = standard.Width
+            Size = New Size(form2Width, standard.Height)
+            locationX = standard.Width - form2Width
         Else
             locationX = standard.Width - Width
         End If
         If locationX < 0 Then locationX = 0
-        Location = New Point(locationX, 0)
+        If locationAt = "right" Then
+            Location = New Point(locationX, 0)
+        ElseIf locationAt = "middle" Then
+            Location = New Point(locationX / 2, 0)
+        End If
     End Sub
     Public Sub TextBox1_TextChanged(sender As Object, e As EventArgs) Handles TextBox1.TextChanged
-        If WebView21.Visible Then Return
+        If WebView21.Visible OrElse mangaMode Then Return   ' 漫畫模式顯示整張原圖，不做裁切縮放
         KeyPreview = Not String.IsNullOrEmpty(TextBox1.Text)
         Dim ori_image As Image = Form1.PictureBox1.Image
         If ori_image Is Nothing Then Return
@@ -542,6 +561,7 @@ Public Class Form2
         Form1.targetList.SelectedIndex = Index
         TextBox2.Text = Index + 1
         Adjustment_Form()
+        If mangaMode Then PictureBox1.ScrollToTop()
     End Sub
     Private Sub TextBox2_TextChanged(sender As Object, e As EventArgs) Handles TextBox2.TextChanged, MyBase.KeyPress
         Dim textWidth As Integer = TextRenderer.MeasureText(TextBox2.Text, TextBox2.Font).Width
@@ -566,41 +586,98 @@ Public Class Form2
         Dim Yzoom_range As Integer = height * range / 100
         width -= Xzoom_range * 2
         height -= Yzoom_range * 2
-        Dim out = New Integer() {Xzoom_range - newPoint.X, Yzoom_range - newPoint.Y, width, height}
+        'Dim out = New Integer() {Xzoom_range - newPoint.X, Yzoom_range - newPoint.Y, width, height}
+        Dim out = New Integer() {Xzoom_range, Yzoom_range, width, height}
         Return out
     End Function
-    Public IsDragging As Boolean = False
-    Public oriPoint As New Point(0, 0)
-    Public newPoint As New Point(0, 0)
-    Private Sub PictureBox1_MouseDown(ByVal sender As Object, ByVal e As System.Windows.Forms.MouseEventArgs) Handles PictureBox1.MouseDown
-        If e.Button <> MouseButtons.Left Then Return
-        IsDragging = True
-        oriPoint.X = e.X
-        oriPoint.Y = e.Y
+    'Public IsDragging As Boolean = False
+    'Public oriPoint As New Point(0, 0)
+    'Public newPoint As New Point(0, 0)
+    'Private Sub PictureBox1_MouseDown(ByVal sender As Object, ByVal e As System.Windows.Forms.MouseEventArgs) Handles PictureBox1.MouseDown
+    '    If e.Button <> MouseButtons.Left Then Return
+    '    IsDragging = True
+    '    oriPoint.X = e.X
+    '    oriPoint.Y = e.Y
+    'End Sub
+    'Private Sub PictureBox1_MouseUp(ByVal sender As Object, ByVal e As System.Windows.Forms.MouseEventArgs) Handles PictureBox1.MouseUp
+    '    If e.Button <> MouseButtons.Left Then Return
+    '    IsDragging = False
+    '    newPoint.Offset(e.X - oriPoint.X, e.Y - oriPoint.Y)
+    'End Sub
+    Private Sub PictureBox1_MouseUp(sender As Object, e As MouseEventArgs) Handles PictureBox1.Click
+        If Not mangaMode OrElse e.Button <> MouseButtons.Left Then Return
+        ' 在圖上按下、拖到圖外才放開，不算點擊
+        If e.X < PictureBox1.Width \ 2 Then
+            Button4_Click(Nothing, Nothing)   ' 左半邊：上一頁
+        Else
+            Button3_Click(Nothing, Nothing)   ' 右半邊：下一頁
+        End If
     End Sub
-    Private Sub PictureBox1_MouseUp(ByVal sender As Object, ByVal e As System.Windows.Forms.MouseEventArgs) Handles PictureBox1.MouseUp
-        If e.Button <> MouseButtons.Left Then Return
-        IsDragging = False
-        newPoint.Offset(e.X - oriPoint.X, e.Y - oriPoint.Y)
-    End Sub
-
 
     Public Sub PictureMode()
+        locationAt = "middle"
+        ReturnVideoToForm1()
         WebView21.Hide()
         PictureBox1.SizeMode = PictureBoxSizeMode.Zoom
+        PictureBox1.MangaMode = mangaMode   ' 漫畫模式的捲動與繪製由 MangaPictureBox 自己處理
         PictureBox1.Image = Form1.PictureBox1.Image
         PictureBox1.Show()
         TextBox3.Hide()
     End Sub
     Public Sub MediaMode()
+        locationAt = "middle"
         WebView21.Hide()
         PictureBox1.Hide()
         TextBox3.Hide()
         videoPanel.Show()
-        VideoView1.MediaPlayer = Form1._mediaPlayer
+        videoPanel.BringToFront()
+        Form1.MoveVideoOutput(VideoView1)
+        AttachPlayerEvents()
+        Dim volume As Integer = Form1._mediaPlayer.Volume
+        TrackBar1.Value = Math.Max(TrackBar1.Minimum, Math.Min(TrackBar1.Maximum, volume))
+        Button24.Text = If(Form1._mediaPlayer.IsPlaying, "暫停", "播放")
+        Adjustment_Form()
     End Sub
+
+    ' 進度條跟著 Form1 的播放器更新（播放器可能被 Form1 重建，所以每次都先移除再加）
+    Public Sub AttachPlayerEvents()
+        RemoveHandler Form1._mediaPlayer.TimeChanged, AddressOf OnTimeChanged
+        AddHandler Form1._mediaPlayer.TimeChanged, AddressOf OnTimeChanged
+        RemoveHandler Form1._mediaPlayer.Vout, AddressOf OnVideoOutput
+        AddHandler Form1._mediaPlayer.Vout, AddressOf OnVideoOutput
+    End Sub
+
+    ' 影片畫面建立後才拿得到真正的影片尺寸，這時再依比例調整一次視窗
+    Private Sub OnVideoOutput(sender As Object, e As MediaPlayerVoutEventArgs)
+        If e.Count = 0 OrElse IsDisposed OrElse Not IsHandleCreated Then Return
+        BeginInvoke(New Action(Sub()
+                                   If videoPanel.Visible Then Adjustment_Form()
+                               End Sub))
+    End Sub
+
+    ' 離開影片模式：把影片畫面還給 Form1
+    Private Sub ReturnVideoToForm1()
+        If Not videoPanel.Visible Then Return
+        videoPanel.Hide()
+        RemoveHandler Form1._mediaPlayer.TimeChanged, AddressOf OnTimeChanged
+        RemoveHandler Form1._mediaPlayer.Vout, AddressOf OnVideoOutput
+        If Form1.ActiveVideoView Is VideoView1 Then Form1.MoveVideoOutput(Form1.VideoView1)
+    End Sub
+
+    Private Sub VideoView1_DoubleClick(sender As Object, e As EventArgs) Handles VideoView1.DoubleClick
+        Form1.Visible = True
+        Close()
+    End Sub
+
+    Private Sub PlayPauseButton_Click(sender As Object, e As EventArgs) Handles Button24.Click
+        Form1.PlayOrPause()
+        Button24.Text = Form1.Button24.Text
+    End Sub
+    Dim locationAt As String = "right"
     Public Async Function WebMode(url As String) As Task
         Show()
+        locationAt = "right"
+        ReturnVideoToForm1()
         PictureBox1.Hide()
         Size = New Size(Width, Screen.PrimaryScreen.WorkingArea.Height)
 
@@ -645,18 +722,18 @@ Public Class Form2
         Form1.refresh_backup()
     End Sub
 
-    Private Sub PictureBox1_MouseMove(sender As Object, e As MouseEventArgs) Handles PictureBox1.MouseMove
-        If IsDragging Then
-            Dim ori_image = Form1.PictureBox1.Image
-            Dim point = picture_set(ori_image)
-            Dim moveX = e.X - oriPoint.X
-            Dim moveY = e.Y - oriPoint.Y
-            Dim rect As New Rectangle(point(0) - moveX, point(1) - moveY, point(2), point(3))
-            Dim boximage As Bitmap = CopyRectangle(ori_image, rect)
-            PictureBox1.SizeMode = PictureBoxSizeMode.Zoom
-            PictureBox1.Image = CType(boximage, Image)
-        End If
-    End Sub
+    'Private Sub PictureBox1_MouseMove(sender As Object, e As MouseEventArgs) Handles PictureBox1.MouseMove
+    '    If IsDragging Then
+    '        Dim ori_image = Form1.PictureBox1.Image
+    '        Dim point = picture_set(ori_image)
+    '        Dim moveX = e.X - oriPoint.X
+    '        Dim moveY = e.Y - oriPoint.Y
+    '        Dim rect As New Rectangle(point(0) - moveX, point(1) - moveY, point(2), point(3))
+    '        Dim boximage As Bitmap = CopyRectangle(ori_image, rect)
+    '        PictureBox1.SizeMode = PictureBoxSizeMode.Zoom
+    '        PictureBox1.Image = CType(boximage, Image)
+    '    End If
+    'End Sub
 
     'Private Sub WebNavigationStart(sender As Object, e As CoreWebView2NavigationStartingEventArgs) Handles WebView21.NavigationStarting
     '    TextBox3.Text = WebView21.Source.AbsoluteUri
@@ -779,31 +856,32 @@ Public Class Form2
                 proc.BeginErrorReadLine()
 
             End If
-            If Not WebView21.Source.ToString().Contains("photo/") Then
-                script = " 
-                    var links = document.getElementsByClassName(""css-g5y9jx r-1pi2tsx r-1ny4l3l r-1loqt21"");
-                    var max = 0;
-                    var target = null;
-                    for (var i = 0; i < links.length; i++) {
-                    var match = links[i].href.match(/photo\/(\d+)/);
-                    if (match) {
-                        var num = parseInt(match[1]);
-                        if (num <= max) {
-                        break;}
-                        max = num;
-                        target = links[i]; }
-                                }
-                    if (target) {
-                        target.click();}"
-                'script = $"var links = document.getElementsByClassName(""css-9pa8cd"");
-                '              if (links.length != 2 ) {{
-                '                links[{downloadCount + 1}].click();
-                '            }}"
-                result = Await WebView21.ExecuteScriptAsync(script)
-                Console.WriteLine(result)
-                Await waitForLoad()
-            End If
-            source = Await GetWebImageSrc("css-9pa8cd", "class-src")
+            'If Not WebView21.Source.ToString().Contains("photo/") Then
+            '    script = " 
+            '        var links = document.getElementsByClassName(""css-g5y9jx r-1pi2tsx r-1ny4l3l r-1loqt21"");
+            '        var max = 0;
+            '        var target = null;
+            '        for (var i = 0; i < links.length; i++) {
+            '        var match = links[i].href.match(/photo\/(\d+)/);
+            '        if (match) {
+            '            var num = parseInt(match[1]);
+            '            if (num <= max) {
+            '            break;}
+            '            max = num;
+            '            target = links[i]; }
+            '                    }
+            '        if (target) {
+            '            target.click();}"
+            '    'script = $"var links = document.getElementsByClassName(""css-9pa8cd"");
+            '    '              if (links.length != 2 ) {{
+            '    '                links[{downloadCount + 1}].click();
+            '    '            }}"
+            '    result = Await WebView21.ExecuteScriptAsync(script)
+            '    Console.WriteLine(result)
+            '    Await waitForLoad()
+            'End If
+            'source = Await GetWebImageSrc("css-9pa8cd", "class-src")
+            source = Await GetSrcsViaGalleryDl(weburl)
             Dim exceptForm As String() = {"large", "4800x4800", "medium", "4096x4096", "900x900"}
             Dim targetsource = source.Where(Function(s) exceptForm.Any(Function(form) s.Contains(form))).ToList()
 
@@ -846,13 +924,49 @@ Public Class Form2
         Form6.Form6_setup(source)
         Form6.Show()
     End Sub
+
+    ''' <summary>使用 gallery-dl -g 取得 X 貼文的圖片原始網址</summary>
+    Private Async Function GetSrcsViaGalleryDl(url As String) As Task(Of List(Of String))
+        Dim urls As New List(Of String)
+        ' gallery-dl 不吃 /photo/1 /video/1，先去掉
+        url = Regex.Replace(url, "/(photo|video)/\d+/?$", "")
+
+        Dim psi As New ProcessStartInfo With {
+        .FileName = "gallery-dl",
+        .Arguments = $"-g --cookies ""C:\Users\b2000\x.com_cookies.txt"" ""{url}""",
+        .UseShellExecute = False,
+        .CreateNoWindow = True,
+        .RedirectStandardOutput = True,
+        .StandardOutputEncoding = Encoding.UTF8
+    }
+
+        Try
+            Using proc As Process = Process.Start(psi)
+                Dim output As String = Await proc.StandardOutput.ReadToEndAsync()
+                For Each line In output.Split({vbCr, vbLf}, StringSplitOptions.RemoveEmptyEntries)
+                    ' 清掉 gallery-dl 的分支符號 '| '
+                    Dim clean As String = line.Trim().TrimStart("|"c).Trim()
+                    If clean.StartsWith("http") Then urls.Add(clean)
+                Next
+            End Using
+        Catch ex As Exception
+            Console.WriteLine("gallery-dl 執行失敗: " & ex.Message)
+        End Try
+        Return urls
+    End Function
     Public Async Sub FindSource(sender As Object, e As EventArgs)
-        Await WebMode("")
-        Dim browser As WebView2 = WebView21
+
         Dim menuItem As ToolStripMenuItem = CType(sender, ToolStripMenuItem)
         If menuItem Is Nothing Then Return
+        Dim btn_name As String = menuItem.Text
+
+        If Not btn_name.Contains("本機") Then Await WebMode("")
+
+        Dim browser As WebView2 = WebView21
         Dim owner As ToolStrip = menuItem.Owner
         Form1.ToolStripMenuItemsetTargetlistbox(owner)
+
+
         Dim rgx As Regex = Form1.dlsiteRgx
         Dim dlrgxResult As Match = rgx.Match(Form1.targetList.SelectedItem.ToString())
         Dim fn As String = If(dlrgxResult.Success, dlrgxResult.Value, Nothing)
@@ -860,7 +974,6 @@ Public Class Form2
         Dim itemTitleMatch As Match = Regex.Match(Form1.targetList.SelectedItem, pattern)
         ' Get the value of the element
         Dim title As String = ""
-        Dim btn_name As String = CType(sender, ToolStripMenuItem).Text
         Dim search_site As String()
         Console.WriteLine(btn_name)
         If {"nhentai", "nyaa", "google"}.Contains(btn_name) Or (Form1.CheckedListBox1_isCheck("獲取標題") And btn_name = "dlsite") Then
@@ -870,7 +983,6 @@ Public Class Form2
         Else
             search_site = {btn_name}
         End If
-        If Not search_site.Contains("本機") Then Show()
         For Each i As String In search_site
             Select Case i
                 Case "get_title"
@@ -951,8 +1063,9 @@ Public Class Form2
                     Dim url As String = "https://www.google.com/search?q=" & title
                     browser.CoreWebView2.Navigate(url)
             End Select
-            If i.Contains(":\") Or i.Contains("本機") Then
-                Dim files As List(Of String) = SearchFiles(fn)
+            If i.Contains(":\") Or btn_name.Contains("本機") Then
+                Dim searchTarget As String = If(fn, Form1.targetList.SelectedItem.ToString())
+                Dim files As List(Of String) = SearchAllFiles(searchTarget)
                 For Each file In files
                     Form1.SubFileCollection.Items.Add(file)
                 Next
@@ -1040,7 +1153,37 @@ Public Class Form2
         If savename Is Nothing Then Return New List(Of String)
         Dim noExt As String = savename.Split(".")(0)
         Dim foundFiles As List(Of String) = EverythingSearcher.SearchFiles(noExt)
+
+        If foundFiles.Count = 0 AndAlso GetHydrusImportedFiles().Contains(noExt) Then
+            foundFiles.Add($"[Hydrus已匯入]{noExt}")
+        End If
+
         Return foundFiles
+    End Function
+
+    Private hydrusImportedFiles As HashSet(Of String) = Nothing
+
+    Public Function GetHydrusImportedFiles() As HashSet(Of String)
+        If hydrusImportedFiles IsNot Nothing Then Return hydrusImportedFiles
+
+        hydrusImportedFiles = New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        Dim folder As String = $"{Form1.commonUsed}Records\hydrus"  ' 依實際存放路徑調整，建議外部化到 paramaters.ini
+        If Directory.Exists(folder) Then
+            For Each trfFile In Directory.GetFiles(folder, "*.trf")
+                For Each line In File.ReadAllLines(trfFile, Encoding.UTF8)
+                    If Not String.IsNullOrWhiteSpace(line) Then
+                        Dim raw As String = line.Trim()
+                        Dim lastSlash As Integer = raw.LastIndexOf("\"c)
+                        Dim fileName As String = If(lastSlash >= 0, raw.Substring(lastSlash + 1), raw)
+                        If fileName.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) Then
+                            fileName = fileName.Substring(0, fileName.Length - 4)
+                        End If
+                        hydrusImportedFiles.Add(fileName)
+                    End If
+                Next
+            Next
+        End If
+        Return hydrusImportedFiles
     End Function
     Private Function Add_download_record(savename As String, savepath As String) As String
         If String.IsNullOrEmpty(savename) Then Return "fileNameIsEmpty"
@@ -1101,7 +1244,25 @@ Public Class Form2
             labelMessage = saveFileName & "已下載"
             Set_text_unity(labelMessage)
             downloadMessage.RemoveAll(Function(s) s.Contains("CrossDevice\V2041"))
-            Form1.PictureBox1.Image = New Bitmap(downloadMessage(0))
+            'Form1.PictureBox1.Image = New Bitmap(downloadMessage(0))
+            If downloadMessage(0).StartsWith("[Hydrus已匯入]") Then
+                ' 提取原始檔名（去掉 [Hydrus已匯入] 前綴）
+                Dim hydrusFileName As String = downloadMessage(0).Replace("[Hydrus已匯入]", "")
+
+                ' 從 Hydrus API 讀取圖片 Bitmap
+                Dim hydrusBmp As Bitmap = Await GetHydrusImageBitmap(hydrusFileName)
+
+                If hydrusBmp IsNot Nothing Then
+                    Form1.PictureBox1.Image = hydrusBmp
+                Else
+                    Form1.MessageLabel.Text = "無法從 Hydrus 資料庫載入圖片"
+                End If
+            Else
+                ' 傳統本地實體檔案載入
+                Form1.PictureBox1.Image = New Bitmap(downloadMessage(0))
+            End If
+
+            If Form5.Visible Then Form5.PictureBox1.Image = Form1.PictureBox1.Image
             If Form5.Visible Then Form5.PictureBox1.Image = Form1.PictureBox1.Image
             For Each downloadfile In downloadMessage
                 Form1.subFileCollection.Items.Add(downloadfile)
@@ -1109,6 +1270,48 @@ Public Class Form2
         End If
 
         Return True
+    End Function
+
+    Dim apiKey As String = "7f2629e06974243e82af7d4f1c08d4122d87abcf4277665910a96d086b628bf8"
+
+
+    Public Async Function GetHydrusImageBitmap(ByVal fileName As String) As Task(Of Bitmap)
+        Try
+            Dim http As New HttpClient()
+            Dim baseUrl As String = "http://127.0.0.1:45869/"
+            http.DefaultRequestHeaders.Add("Hydrus-Client-API-Access-Key", apiKey)
+
+            ' 1. 用 filename 標籤向 Hydrus API 搜尋 Hash
+            Dim searchUrl As String = $"{baseUrl}get_files/search_files?tags=%5B%22filename%3A{Uri.EscapeDataString(fileName)}%22%5D"
+            Console.WriteLine("請求 URL: " & searchUrl)
+            Dim responseString As String = Await http.GetStringAsync(searchUrl)
+            Console.WriteLine("API 回傳結果: " & responseString)
+
+            ' 1. 解析 file_ids 陣列
+            Dim json As JObject = JObject.Parse(responseString)
+            Dim fileIds As JArray = CType(json("file_ids"), JArray)
+
+            If fileIds Is Nothing OrElse fileIds.Count = 0 Then
+                Debug.WriteLine("[Hydrus Debug] 未找到匹配的 file_id")
+                Return Nothing
+            End If
+
+            ' 取得第一個圖片 ID
+            Dim targetId As Long = CLng(fileIds(0))
+
+            ' 2. 使用 file_id 向 Hydrus 請求圖片 Binary 串流
+            Dim fileUrl As String = $"{baseUrl}get_files/file?file_id={targetId}"
+            Dim imageBytes As Byte() = Await http.GetByteArrayAsync(fileUrl)
+
+            ' 3. 轉為 Bitmap 回傳
+            Using ms As New MemoryStream(imageBytes)
+                Return New Bitmap(ms)
+            End Using
+
+        Catch ex As Exception
+            Console.WriteLine("讀取 Hydrus 圖片失敗: " & ex.Message)
+            Return Nothing
+        End Try
     End Function
 
     Private Sub Set_text_unity(labelMessage As String)
@@ -1161,6 +1364,63 @@ Public Class Form2
         Return fn
     End Function
 
+    'Public Async Function SaveImage(ByVal imageUrl As String, ByVal filename As String) As Task(Of String)
+    '    Dim result = "下載失敗"
+    '    If imageUrl = "null" OrElse String.IsNullOrWhiteSpace(imageUrl) Then Return result & " 原因:空網址"
+    '    imageUrl = imageUrl.Replace("""", "")
+
+    '    Form1.MessageLabel.Text = $"開始下載{filename}"
+    '    Form5.Label1.Text = $"開始下載{filename}"
+    '    Form1.subFileCollection.Items.Add($"開始下載{filename}")
+    '    Using client As New HttpClient()
+    '        Dim browser As WebView2 = WebView21
+    '        Dim tarUrl As String = browser.Source.AbsoluteUri
+    '        tarUrl = tarUrl.Replace("""", "")
+    '        ' 建立單次請求
+    '        Dim request As New HttpRequestMessage(HttpMethod.Get, imageUrl)
+
+    '        ' 加上 Referer
+    '        request.Headers.Referrer = New Uri(tarUrl)
+    '        ' 發送請求
+    '        Dim response As HttpResponseMessage = Await client.SendAsync(request)
+    '        response.EnsureSuccessStatusCode()
+
+    '        Dim bytes As Byte() = Await response.Content.ReadAsByteArrayAsync()
+    '        ' 在背景工作處理圖片
+    '        Dim bmp As Bitmap = Await Task.Run(Function()
+    '                                               Using stream As New MemoryStream(Bytes)
+    '                                                   Using image As New MagickImage(stream)
+    '                                                       ' 自動判斷格式，不強制轉 BMP
+    '                                                       image.Write(filename)
+
+    '                                                       ' 轉成 PNG 的 byte array
+    '                                                       Dim pngBytes As Byte() = image.ToByteArray(MagickFormat.Png)
+
+    '                                                       Using ms As New MemoryStream(pngBytes)
+    '                                                           ' Clone，避免依賴 ms
+    '                                                           Return New Bitmap(ms)
+    '                                                       End Using
+    '                                                   End Using
+    '                                               End Using
+    '                                           End Function)
+
+    '        ' 回 UI 更新 PictureBox
+    '        Form1.Invoke(Sub()
+    '                         Form1.PictureBox1.Image = bmp
+    '                         If Form5.Visible Then Form5.PictureBox1.Image = bmp
+    '                         Form1.Label15.Text = $"{bmp.Width}px {bmp.Height}px"
+    '                         Form1.SubFileCollection.Items.Add(filename)
+
+    '                     End Sub)
+
+    '        result = "下載成功"
+    '    End Using
+    '    Return result
+    'End Function
+    Private Shared ReadOnly httpClient As New HttpClient(New HttpClientHandler() With {
+    .AutomaticDecompression = DecompressionMethods.GZip Or DecompressionMethods.Deflate
+})
+
     Public Async Function SaveImage(ByVal imageUrl As String, ByVal filename As String) As Task(Of String)
         Dim result = "下載失敗"
         If imageUrl = "null" OrElse String.IsNullOrWhiteSpace(imageUrl) Then Return result & " 原因:空網址"
@@ -1168,58 +1428,59 @@ Public Class Form2
 
         Form1.MessageLabel.Text = $"開始下載{filename}"
         Form5.Label1.Text = $"開始下載{filename}"
-        Form1.subFileCollection.Items.Add($"開始下載{filename}")
-        Using client As New HttpClient()
-            Dim browser As WebView2 = WebView21
-            Dim tarUrl As String = browser.Source.AbsoluteUri
-            tarUrl = tarUrl.Replace("""", "")
-            ' 建立單次請求
-            Dim request As New HttpRequestMessage(HttpMethod.Get, imageUrl)
+        Form1.SubFileCollection.Items.Add($"開始下載{filename}")
 
-            ' 加上 Referer
+        Dim tarUrl As String = WebView21.Source.AbsoluteUri.Replace("""", "")
+
+        ' 建立單次請求並加上 Referer
+        Using request As New HttpRequestMessage(HttpMethod.Get, imageUrl)
             request.Headers.Referrer = New Uri(tarUrl)
-            ' 發送請求
-            Dim response As HttpResponseMessage = Await client.SendAsync(request)
-            response.EnsureSuccessStatusCode()
 
-            Dim bytes As Byte() = Await response.Content.ReadAsByteArrayAsync()
-            ' 在背景工作處理圖片
-            Dim bmp As Bitmap = Await Task.Run(Function()
-                                                   Using stream As New MemoryStream(Bytes)
-                                                       Using image As New MagickImage(stream)
-                                                           ' 自動判斷格式，不強制轉 BMP
+            Using response As HttpResponseMessage = Await httpClient.SendAsync(request)
+                response.EnsureSuccessStatusCode()
+
+                Dim bytes As Byte() = Await response.Content.ReadAsByteArrayAsync()
+
+                ' 在背景工作處理圖片
+                Dim bmp As Bitmap = Await Task.Run(Function()
+                                                       Using image As New MagickImage(bytes)
+                                                           ' 依檔名副檔名轉檔存檔
                                                            image.Write(filename)
 
-                                                           ' 轉成 PNG 的 byte array
-                                                           Dim pngBytes As Byte() = image.ToByteArray(MagickFormat.Png)
+                                                           ' 預覽用 BMP(不壓縮,比 PNG 快)
+                                                           Dim bmpBytes As Byte() = image.ToByteArray(MagickFormat.Bmp)
 
-                                                           Using ms As New MemoryStream(pngBytes)
-                                                               ' Clone，避免依賴 ms
-                                                               Return New Bitmap(ms)
+                                                           Using ms As New MemoryStream(bmpBytes)
+                                                               ' 複製一份,避免依賴 ms
+                                                               Using temp As New Bitmap(ms)
+                                                                   Return New Bitmap(temp)
+                                                               End Using
                                                            End Using
                                                        End Using
-                                                   End Using
-                                               End Function)
+                                                   End Function)
 
-            ' 回 UI 更新 PictureBox
-            Form1.Invoke(Sub()
-                             Form1.PictureBox1.Image = bmp
-                             If Form5.Visible Then Form5.PictureBox1.Image = bmp
-                             Form1.Label15.Text = $"{bmp.Width}px {bmp.Height}px"
-                             Form1.SubFileCollection.Items.Add(filename)
+                ' 回 UI 更新 PictureBox,新圖都指派完才釋放舊圖
+                Form1.Invoke(Sub()
+                                 Dim oldImg As Image = Form1.PictureBox1.Image
+                                 Form1.PictureBox1.Image = bmp
+                                 If Form5.Visible Then Form5.PictureBox1.Image = bmp
+                                 Form1.Label15.Text = $"{bmp.Width}px {bmp.Height}px"
+                                 Form1.SubFileCollection.Items.Add(filename)
+                                 oldImg?.Dispose()
+                             End Sub)
 
-                         End Sub)
-
-            result = "下載成功"
+                result = "下載成功"
+            End Using
         End Using
         Return result
     End Function
 
-
     Private Sub Form2_Close(sender As System.Object, e As System.EventArgs) Handles MyBase.FormClosing
+        ReturnVideoToForm1()   ' 必須在 VideoView1 被釋放前把畫面移回 Form1
         If Not Form1.Visible Then Form1.Show()
     End Sub
     Private Sub Picturebox1_DoubleClick(sender As System.Object, e As System.EventArgs) Handles PictureBox1.DoubleClick
+        If mangaMode Then Return
         Form1.Visible = True
         Close()
     End Sub
@@ -1318,16 +1579,6 @@ Public Class Form2
                     Console.WriteLine(href)
                 Next
 
-            'Case "outputHtml"
-            '    Dim script As String = "document.documentElement.outerHTML; // get the entire HTML of the document"
-            '    Dim result As String = Await WebView21.ExecuteScriptAsync(script)
-            '    Console.WriteLine(result)
-            '    Dim rgx As Regex = New Regex(keyword)
-            '    Dim fn As MatchCollection = rgx.Matches(result)
-            '    For Each col In fn
-            '        canUseIndex.Add(col.Groups(1).Value)
-            '        Console.WriteLine(col.Groups(1).Value)
-            '    Next
             Case "css-href"
                 Dim script As String = "
                                         (() => {
@@ -1371,6 +1622,7 @@ Public Class Form2
 
 
     Private Sub PictureBox1_MouseWheel(sender As Object, e As MouseEventArgs) Handles PictureBox1.MouseWheel
+        If mangaMode Then Return   ' 漫畫模式的滾輪捲動在 MangaPictureBox.OnMouseWheel 處理
         If e.Delta > 0 Then
             TextBox1.Text = (Convert.ToInt32(TextBox1.Text) + 5).ToString
         Else
@@ -1437,10 +1689,23 @@ Public Class Form2
             End If
         End If
     End Sub
+
     Private Sub Form2_KeyDown(sender As Object, e As KeyEventArgs) Handles Me.KeyDown
         If e.KeyCode = Keys.F5 And WebView21.Visible Then
             WebView21.Reload()
         End If
+        If e.KeyCode = Keys.Space AndAlso videoPanel.Visible AndAlso Not TypeOf ActiveControl Is TextBoxBase Then
+            PlayPauseButton_Click(Nothing, EventArgs.Empty)
+            e.Handled = True
+            e.SuppressKeyPress = True
+            Return
+        End If
+        If Not e.Control Then Return
+        Select Case e.KeyCode
+            Case Keys.V
+                Form1.targetList = Form1.FileCollection
+                Form1.AddItem(Form1.Setdata_from_clipboard())
+        End Select
     End Sub
     Private Sub CheckBox1_CheckedChanged(sender As Object, e As EventArgs) Handles CheckBox1.Click
         TopMost = CheckBox1.Checked
@@ -1464,8 +1729,10 @@ Public Class Form2
     End Sub
     ' 當前播放時間改變時更新 ProgressBar
     Private Sub OnTimeChanged(sender As Object, e As MediaPlayerTimeChangedEventArgs)
+        If IsDisposed OrElse Not IsHandleCreated Then Return
         If ProgressBar2.InvokeRequired Then
-            ProgressBar2.Invoke(New Action(Sub() UpdateProgressBar()))
+            ' 用 BeginInvoke：UI 執行緒呼叫 Stop() 時若這裡用 Invoke 會互相等待而卡死
+            ProgressBar2.BeginInvoke(New Action(Sub() UpdateProgressBar()))
         Else
             UpdateProgressBar()
         End If
@@ -1475,7 +1742,7 @@ Public Class Form2
     Private Sub UpdateProgressBar()
         If Form1._mediaPlayer.Media IsNot Nothing AndAlso Form1._mediaPlayer.Media.Duration > 0 Then
             Dim newValue As Integer = CInt((Form1._mediaPlayer.Time / Form1._mediaPlayer.Media.Duration) * ProgressBar2.Maximum)
-            ProgressBar2.Value = newValue ' 直接設置值，而不是逐漸增加
+            ProgressBar2.Value = Math.Max(0, Math.Min(ProgressBar2.Maximum, newValue)) ' 直接設置值，而不是逐漸增加
         End If
     End Sub
 
@@ -1516,5 +1783,23 @@ Public Class Form2
     Private Sub Button8_Click(sender As Object, e As EventArgs) Handles Button8.Click
         Form1.Remove_Button(sender, e)
     End Sub
+
+    '===== 漫畫模式 =====
+    Private mangaMode As Boolean = False
+
+    Private Sub MangaCheckBox_CheckedChanged(sender As Object, e As EventArgs) Handles MangaCheckBox.CheckedChanged
+        mangaMode = MangaCheckBox.Checked
+        ' PictureBox1 維持 Dock=Fill；漫畫模式改由控制項內部捲動、只畫可見區域，
+        ' 不再把 PictureBox 撐成整張圖高、靠 Panel AutoScroll 捲動（那會整張重新縮放並造成撕裂）
+        PictureBox1.MangaMode = mangaMode
+        If mangaMode Then
+            PictureBox1.Image = Form1.PictureBox1.Image   ' 換回原圖，丟掉 TextBox1 的裁切結果
+        Else
+            TextBox1_TextChanged(Nothing, EventArgs.Empty)
+            Adjustment_Form()
+        End If
+        PictureMode()
+    End Sub
+
 End Class
 

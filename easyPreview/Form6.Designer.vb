@@ -28,6 +28,7 @@ Partial Class Form6
         Me.TextBox1 = New System.Windows.Forms.TextBox()
         Me.RadioButton1 = New System.Windows.Forms.RadioButton()
         Me.RadioButton2 = New System.Windows.Forms.RadioButton()
+        Me.SizePanel = New System.Windows.Forms.FlowLayoutPanel()
         Me.SuspendLayout()
         '
         'Label1
@@ -87,11 +88,19 @@ Partial Class Form6
         Me.RadioButton2.Text = "全部"
         Me.RadioButton2.UseVisualStyleBackColor = True
         '
+        'SizePanel
+        '
+        Me.SizePanel.Location = New System.Drawing.Point(196, 33)
+        Me.SizePanel.Name = "SizePanel"
+        Me.SizePanel.Size = New System.Drawing.Size(200, 100)
+        Me.SizePanel.TabIndex = 6
+        '
         'Form6
         '
         Me.AutoScaleDimensions = New System.Drawing.SizeF(6.0!, 12.0!)
         Me.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font
         Me.ClientSize = New System.Drawing.Size(432, 233)
+        Me.Controls.Add(Me.SizePanel)
         Me.Controls.Add(Me.RadioButton2)
         Me.Controls.Add(Me.RadioButton1)
         Me.Controls.Add(Me.TextBox1)
@@ -111,4 +120,5 @@ Partial Class Form6
     Friend WithEvents TextBox1 As TextBox
     Friend WithEvents RadioButton1 As RadioButton
     Friend WithEvents RadioButton2 As RadioButton
+    Friend WithEvents SizePanel As FlowLayoutPanel
 End Class

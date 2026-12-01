@@ -10,6 +10,7 @@ Imports System.Net.Http
 Imports System.Runtime.InteropServices
 Imports System.Security.Cryptography
 Imports System.Text
+Imports System.Text.Json
 Imports System.Text.RegularExpressions
 Imports System.Threading
 Imports DiscUtils.Iso9660
@@ -107,7 +108,6 @@ Partial Public Class Form1
     Public doc As New Spire.Pdf.PdfDocument()
     Public instObj As Stream = Stream.Null
     Public backup As New List(Of String)
-    Public backupUndo As New List(Of String)
     Public archive As IArchive = Nothing
     Public allProcesses As Process() = Nothing
     Dim lineCount As Integer = 0
@@ -115,6 +115,7 @@ Partial Public Class Form1
     Public targetList As ListBox
     Dim isclosing As Boolean = False
     Private recentAddedMenu As ToolStripMenuItem  ' 類別層級變數，存住這個子選單的參考
+    Private ReadOnly tempPath As String = Path.Combine(Path.GetTempPath(), "easyPreview_temp_" & Now.ToString("yyyyMMdd_HHmmss") & ".trf")
 
     ' ==========================================
     'Dim isopening As Boolean = False
@@ -148,7 +149,7 @@ Partial Public Class Form1
             ' 如果沒有設定，則使用預設的下載目錄
 
             ' 取得使用者設定的下載目錄
-            If Not downloadPath Then
+            If downloadPath Is Nothing Then
                 downloadPath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) & "\Downloads"
             End If
             PathComboBox.Text = downloadPath
@@ -156,7 +157,7 @@ Partial Public Class Form1
             PathComboBox.Text = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
         End If
     End Sub
-    Public Sub Form1_Close(sender As Object, e As System.ComponentModel.CancelEventArgs) Handles Me.FormClosing
+    Public Sub Form1_Close(sender As Object, e As CancelEventArgs) Handles Me.FormClosing
         'bug
 
         '取消關閉表單
@@ -171,11 +172,10 @@ Partial Public Class Form1
         Refresh_backup()
         SaveASMRPlayRecord(FileCollection.SelectedItem)
         SendPipeMessage($"add@{PathComboBox.Text}", "easyPreview CloseRecord")
-        'SendPipeMessage($"remove {Me.Text}")
         isclosing = False
 
     End Sub
-    Private Sub Form1_beforeShown(sender As System.Object, e As System.EventArgs) Handles MyBase.Load
+    Private Sub Form1_beforeShown(sender As Object, e As EventArgs) Handles MyBase.Load
         '設定表單的主題和樣式
         Check_document()
         'load_passward()
@@ -183,13 +183,67 @@ Partial Public Class Form1
         Load_past_path()
         Load_stripMenuItem()
         Add_handlers()
-        getOutputDevices()
+        GetOutputDevices()
         PictureBox1.Image = New Bitmap(1, 1)
         Form2.PictureBox1.Image = New Bitmap(1, 1)
         Core.Initialize()
         MagickNET.Initialize()
         targetList = FileCollection
+        ConfigureMediaPlayerInput()
         VideoView1.MediaPlayer = _mediaPlayer
+        ActiveVideoView = VideoView1
+    End Sub
+
+    '===== 影片輸出在 Form1 / Form2 之間切換 =====
+    ' 目前負責顯示影片畫面的 VideoView（Form1.VideoView1 或 Form2.VideoView1）
+    Public ActiveVideoView As LibVLCSharp.WinForms.VideoView
+
+    ' 關閉 VLC 自己的滑鼠/鍵盤處理，否則 VLC 原生視窗會吃掉點擊，VideoView 收不到 DoubleClick
+    Private Sub ConfigureMediaPlayerInput()
+        _mediaPlayer.EnableMouseInput = False
+        _mediaPlayer.EnableKeyInput = False
+    End Sub
+
+    ''' <summary>
+    ''' 把影片畫面移到另一個 VideoView。
+    ''' LibVLC 3 播放中無法直接換視窗，所以記下位置與播放狀態 → Stop → 換 Hwnd → 重新播放並跳回原位置。
+    ''' </summary>
+    Public Sub MoveVideoOutput(target As LibVLCSharp.WinForms.VideoView)
+        If target Is Nothing OrElse target Is ActiveVideoView Then Return
+        Dim targetHandle As IntPtr = target.Handle   ' 確保目標控制項的視窗已建立
+
+        Dim state As VLCState = _mediaPlayer.State
+        Dim needResume As Boolean = _mediaPlayer.Media IsNot Nothing AndAlso
+            (state = VLCState.Playing OrElse state = VLCState.Paused OrElse
+             state = VLCState.Opening OrElse state = VLCState.Buffering)
+        Dim wasPaused As Boolean = state = VLCState.Paused
+        Dim position As Long = _mediaPlayer.Time
+
+        If needResume Then _mediaPlayer.Stop()
+        If ActiveVideoView IsNot Nothing AndAlso Not ActiveVideoView.IsDisposed Then ActiveVideoView.MediaPlayer = Nothing
+        target.MediaPlayer = _mediaPlayer
+        ActiveVideoView = target
+
+        If needResume Then
+            If wasPaused Then AddHandler _mediaPlayer.Playing, AddressOf PauseOnceAfterMove
+            _mediaPlayer.Play()
+            If position > 0 Then _mediaPlayer.Time = position
+        End If
+    End Sub
+
+    ' 原本是暫停狀態：重新播放開始後再暫停（不可在 VLC 事件執行緒裡直接呼叫 VLC，改丟到 ThreadPool）
+    Private Sub PauseOnceAfterMove(sender As Object, e As EventArgs)
+        ThreadPool.QueueUserWorkItem(Sub(o)
+                                         RemoveHandler _mediaPlayer.Playing, AddressOf PauseOnceAfterMove
+                                         _mediaPlayer.SetPause(True)
+                                     End Sub)
+    End Sub
+
+    ' Form1 隱藏、Form2 正在當放大檢視器時，切到影片要讓 Form2 進入影片模式
+    Private Sub Transfer_media_toForm2()
+        If Not Form2.Visible OrElse Visible Then Return
+        Form2.MediaMode()
+        Transform_index_status_to_Form2()
     End Sub
 
     Private Sub Add_handlers()
@@ -278,13 +332,13 @@ Partial Public Class Form1
                         'Invoke(Sub() 壓縮檔案集合.Items.Add("收到的消息: " & message))
                         'If Not message.Contains(Me.Text) Then Return
                         If message.Contains("add") Then
-                            Dim newitem As String = message.Split({"@"}, StringSplitOptions.RemoveEmptyEntries)(1)
+                            Dim payload As String = message.Split({"@"c}, 2)(1)
+                            Dim newitems As String() = payload.Split({Environment.NewLine}, StringSplitOptions.RemoveEmptyEntries).
+                                Where(Function(item) Not item.EndsWith("開啟.trf")).ToArray()
                             Invoke(Sub()
-                                       If Not CheckedListBox1_isCheck("紀錄關閉視窗") Then Return
-                                       If Not newitem.EndsWith("開啟.trf") Then
-                                           targetList = FileCollection
-                                           AddLink(newitem)
-                                       End If
+                                       If Not newitems.Any() Then Return
+                                       targetList = FileCollection
+                                       AddItem(newitems)
                                    End Sub)
                         End If
                     End Using
@@ -334,12 +388,16 @@ Partial Public Class Form1
                         Invoke(Sub() SubFileCollection.Items.Add("收到的消息: " & message))
                         'If Not message.Contains(Me.Text) Then Return
                         If message.Contains("add") Then
-                            Dim newitem As String = message.Split({"@"}, StringSplitOptions.RemoveEmptyEntries)(1)
+                            Dim payload As String = message.Split({"@"c}, 2)(1)
+                            Dim newitems As String() = payload.Split({Environment.NewLine}, StringSplitOptions.RemoveEmptyEntries).
+                                Where(Function(item) Not item.EndsWith("開啟.trf")).ToArray()
                             Invoke(Sub()
-                                       If Not newitem.EndsWith("開啟.trf") Then AddLink(newitem)
+                                       If Not newitems.Any() Then Return
+                                       targetList = FileCollection
+                                       AddItem(newitems)
                                    End Sub)
                         ElseIf message.Contains("Download") Then
-                            Invoke(Sub() Button9_Click(New Object, New EventArgs))
+                            Invoke(Sub() DownloadButton_Click(New Object, New EventArgs))
                         ElseIf message.Contains("Next") Then
                             Dim tebutton As New Button With {
                                 .Text = "next"
@@ -380,17 +438,11 @@ Partial Public Class Form1
                 ' 無法連接到伺服器，直接跳出，不發訊息
                 Return False
             End Try
-
-            ' 成功連接才執行以下內容
-            Invoke(Sub() PasswordBox.Items.Add("連接到伺服器..."))
-
             ' 向伺服器發送消息
             Using writer As New StreamWriter(pipeClient)
                 writer.AutoFlush = True
                 writer.Write(message)
             End Using
-
-            Invoke(Sub() PasswordBox.Items.Add("消息已發送."))
             Return True
         End Using
     End Function
@@ -400,7 +452,7 @@ Partial Public Class Form1
 
         For Each item In listBox.SelectedItems
             Dim argument As String = "/select, """ & Remove_label(item) & """"
-            System.Diagnostics.Process.Start("explorer.exe", argument)
+            Process.Start("explorer.exe", argument)
         Next
     End Sub
 
@@ -476,28 +528,12 @@ Partial Public Class Form1
             For Each record As String In Getallfiles($"{commonUsed}ASMR", "")
                 Add_subStripMenuItem(subHotKey, record, AddressOf Add_to_record)
             Next
-            'subHotKey = New ToolStripMenuItem("畫")
-            'rightHotKey.DropDownItems.Add(subHotKey)
-            'For Each record As String In getallfiles($"{commonUsed}畫", "")
-            '    add_subStripMenuItem(subHotKey, record, AddressOf add_to_record)
-            'Next
+
             subHotKey = New ToolStripMenuItem("網路整合")
             rightHotKey.DropDownItems.Add(subHotKey)
             For Each record As String In Getallfiles($"{commonUsed}", "*.trf")
                 Add_subStripMenuItem(subHotKey, record, AddressOf Add_to_record)
             Next
-            'subHotKey = New ToolStripMenuItem("個別網站")
-            'rightHotKey.DropDownItems.Add(subHotKey)
-            'For Each record As String In getallfiles($"{commonUsed}個別網站", "")
-            '    subHotKey2 = New ToolStripMenuItem(record)
-            '    AddHandler subHotKey2.Click, AddressOf add_to_record
-            '    subHotKey.DropDownItems.Add(subHotKey2)
-            '    Dim dir As String = Path.GetDirectoryName(record) & "\" & Path.GetFileNameWithoutExtension(record)
-            '    If Not Directory.Exists(dir) Then Continue For
-            '    For Each subrecord As String In getallfiles(dir, "")
-            '        add_subStripMenuItem(subHotKey2, subrecord, AddressOf add_to_record)
-            '    Next
-            'Next
 
         End If
         Add_ContextMenuStrip(ContextMenuStrip1, "從剪貼簿匯入", AddressOf AddItem_from_clipboard)
@@ -556,17 +592,59 @@ Partial Public Class Form1
         If control Is Nothing Then Return
 
         Console.WriteLine($"add item from {control}")
-        For Each target In control.SelectedItems
-            ' 同時處理空格、冒號與反斜線，確保手機版 LINE 絕對不發瘋
-            Dim encodedTarget As String = target.ToString() _
-                                             .Replace(" ", "%20") _
-                                             .Replace(":", "%3A") _
-                                             .Replace("\", "%5C")
+        Generate_webAddress(control.SelectedItems.Cast(Of String).ToList)
 
-            SubFileCollection.Items.Add($"https://easypreview.unified-storage.com/read-file?file={encodedTarget}")
+    End Sub
+    'Public Sub Generate_webAddress(items As List(Of String))
+    '    For Each target In items
+    '        ' 同時處理空格、冒號與反斜線，確保手機版 LINE 絕對不發瘋
+    '        Dim encodedTarget As String = target.ToString() _
+    '                                         .Replace(" ", "%20") _
+    '                                         .Replace(":", "%3A") _
+    '                                         .Replace("\", "%5C")
+
+    '        SubFileCollection.Items.Add($"https://easypreview.unified-storage.com/read-file?file={encodedTarget}")
+    '    Next
+    'End Sub
+    Private Shared ReadOnly httpClient As New HttpClient()
+
+    Public Async Sub Generate_webAddress(items As List(Of String))
+        For Each target In items
+            Dim shareUrl As String = Await GetShareUrlAsync(target)
+
+            If Not String.IsNullOrEmpty(shareUrl) Then
+                SubFileCollection.Items.Add(shareUrl)
+            Else
+                ' 取得失敗時，可以選擇跳過或加入錯誤提示
+                SubFileCollection.Items.Add($"取得分享連結失敗：{target}")
+            End If
         Next
     End Sub
 
+    Private Async Function GetShareUrlAsync(localPath As String) As Task(Of String)
+        Try
+            Dim requestBody = New With {.share_file = localPath}
+            Dim json As String = JsonSerializer.Serialize(requestBody)
+            Dim content As New StringContent(json, Encoding.UTF8, "application/json")
+
+            Dim response As HttpResponseMessage =
+            Await httpClient.PostAsync("https://easypreview.unified-storage.com/share", content)
+
+            If Not response.IsSuccessStatusCode Then
+                Return Nothing
+            End If
+
+            Dim responseText As String = Await response.Content.ReadAsStringAsync()
+            Using doc As JsonDocument = JsonDocument.Parse(responseText)
+                Return doc.RootElement.GetProperty("url").GetString()
+            End Using
+
+        Catch ex As Exception
+            ' 視你的專案習慣改成 log 或訊息通知
+            Console.WriteLine($"分享連結取得失敗: {ex.Message}")
+            Return Nothing
+        End Try
+    End Function
 
     Private Sub InitializeContextMenu(menu As ContextMenuStrip, items As List(Of Tuple(Of String, EventHandler)))
         For Each item In items
@@ -597,7 +675,7 @@ Partial Public Class Form1
         Process.Start(psi)
     End Sub
 
-    Public Sub Add_to_record(sender As Object, e As EventArgs)
+    Private Sub Add_to_record(sender As Object, e As EventArgs)
         Dim btn_name As String = CType(sender, ToolStripMenuItem).Text
         Console.WriteLine(btn_name)
         Add_Record(btn_name)
@@ -606,23 +684,25 @@ Partial Public Class Form1
         If CheckBox5.Checked Then
             files = FileCollection.Items.Cast(Of String).ToList
         End If
+        Add_to_record(btn_name, files)
+        If CheckedListBox1_isCheck("執行後移出") Then
+            SynchronizationContext.Current.Post(Sub()
+                                                    Remove_Button(sender, e)
+                                                End Sub, Nothing)
+
+        End If
+    End Sub
+    Public Sub Add_to_record(btn_name As String, files As List(Of String))
         If SendPipeMessage($"connect", $"easyPreview {btn_name}") Then
-            For Each foundfile In files
-                SendPipeMessage($"add@{foundfile}", $"easyPreview {btn_name}")
-            Next
+            Dim payload As String = String.Join(Environment.NewLine, files)
+            SendPipeMessage($"add@{payload}", $"easyPreview {btn_name}")
         Else
             Trf_backup(btn_name)
             Using sr As New StreamWriter(btn_name, True)
                 For Each foundfile In files
-                    sr.WriteLine(foundfile)
+                    sr.WriteLine(String.Join(Environment.NewLine, foundfile))
                 Next
             End Using
-        End If
-        If CheckedListBox1_isCheck("執行後移出") Then
-            System.Threading.SynchronizationContext.Current.Post(Sub()
-                                                                     Remove_Button(sender, e)
-                                                                 End Sub, Nothing)
-
         End If
     End Sub
     Private Sub Form2_operate(sender As Object, e As EventArgs)
@@ -681,10 +761,10 @@ Partial Public Class Form1
             ' 處理 Query
             Dim decodedQuery As String = ""
             If uri.Host.Contains("google.") AndAlso uri.AbsolutePath.StartsWith("/search") Then
-                Dim queryParams = System.Web.HttpUtility.ParseQueryString(uri.Query)
+                Dim queryParams = Web.HttpUtility.ParseQueryString(uri.Query)
                 Dim qValue As String = queryParams("q")
                 If Not String.IsNullOrEmpty(qValue) Then
-                    decodedQuery = "?q=" & System.Web.HttpUtility.UrlDecode(qValue)
+                    decodedQuery = "?q=" & Web.HttpUtility.UrlDecode(qValue)
                 End If
                 ' 🎨 Pixiv jump.php 特例：query 直接是被 encode 的 URL
             ElseIf uri.Host.Contains("pixiv.net") AndAlso uri.AbsolutePath.Equals("/jump.php", StringComparison.OrdinalIgnoreCase) Then
@@ -695,7 +775,7 @@ Partial Public Class Form1
                 End If
                 ' ⭐ 新增 YouTube 處理
             ElseIf uri.Host.Contains("youtube.com") AndAlso uri.AbsolutePath.StartsWith("/watch") Then
-                Dim queryParams = System.Web.HttpUtility.ParseQueryString(uri.Query)
+                Dim queryParams = Web.HttpUtility.ParseQueryString(uri.Query)
                 Dim vValue As String = queryParams("v")
 
                 If Not String.IsNullOrEmpty(vValue) Then
@@ -971,12 +1051,11 @@ Partial Public Class Form1
     End Sub
     Public Sub ListUndo()
         Dim select_index = FileCollection.SelectedIndex
-        Dim c = backup
-        backup = backupUndo
-        backupUndo = c
+        Dim backupItems As List(Of String) = backup
+        backup = FileCollection.Items.Cast(Of String).ToList()
         FileCollection.BeginUpdate()
         FileCollection.Items.Clear()
-        For Each i In backup
+        For Each i In backupItems
             FileCollection.Items.Add(i)
         Next
         FileCollection.EndUpdate()
@@ -1152,7 +1231,7 @@ Partial Public Class Form1
     ' 點擊 ProgressBar 時跳轉進度
     Private Sub ProgressBar2_Click(sender As Object, e As EventArgs) Handles ProgressBar2.Click
         ' 將游標位置轉換為 ProgressBar2 內的相對位置
-        Dim pos As System.Drawing.Point = ProgressBar2.PointToClient(Cursor.Position)
+        Dim pos As Point = ProgressBar2.PointToClient(Cursor.Position)
 
         ' 計算點擊位置的比例
         Dim clickRatio As Double = pos.X / ProgressBar2.Width
@@ -1188,7 +1267,7 @@ Partial Public Class Form1
             End If
         End Using
         If CheckBox2.Checked And sender Is Button2 Then
-            TargetComboBox.Text += Path.DirectorySeparatorChar & System.DateTime.Now.ToString("yyyy_MM_dd")
+            TargetComboBox.Text += Path.DirectorySeparatorChar & Now.ToString("yyyy_MM_dd")
         End If
     End Sub
 
@@ -1322,6 +1401,7 @@ Partial Public Class Form1
             RadioButton2_Watch(New Object, New EventArgs)
         ElseIf oripath.Contains("網頁") Or oripath.Contains("[web]") Or oripath.Contains("dlsite") Or oripath.Contains("hanime") Then
             CheckedListBox1_setCheck("重複移到最底", True)
+            CheckedListBox1_setCheck("隱藏預覽", True)
         ElseIf oripath.Contains("開啟") Then
             CheckedListBox1_setCheck("執行後移到最後一項", True)
             CheckedListBox1_setCheck("重複移到最底", True)
@@ -1366,7 +1446,7 @@ Partial Public Class Form1
             TargetComboBox.Text = PathComboBox.Text
         End If
         If CheckBox2.Checked = True Then
-            TargetComboBox.Text += Path.DirectorySeparatorChar & System.DateTime.Now.ToString("yyyy_MM_dd")
+            TargetComboBox.Text += Path.DirectorySeparatorChar & Now.ToString("yyyy_MM_dd")
         End If
     End Sub
     Private Sub Find_Episode(sender As Object, e As EventArgs)
@@ -1405,7 +1485,6 @@ Partial Public Class Form1
         Dim cal As String = "intersection"
         Dim keywords As String() = If(SearchTextBox.Text.Contains(" "), SearchTextBox.Text.Split(" "), {SearchTextBox.Text})
         Dim selectitem As String = If(String.IsNullOrEmpty(last_selectedItem), FileCollection.SelectedItem, last_selectedItem)
-        'KeyPreview = If(String.IsNullOrEmpty(TextBox5.Text), False, True)
         If backup.Count = 0 Then backup = FileCollection.Items.Cast(Of String).ToList
         Dim new_array As List(Of String) = backup.ToList
         FileCollection.BeginUpdate()
@@ -1557,7 +1636,7 @@ Partial Public Class Form1
                 ' 檢查簽名
                 Dim signature As Byte() = br.ReadBytes(8)
                 If Not signature.SequenceEqual(pngSignature) Then
-                    Return System.Drawing.Size.Empty ' 文件不是有效的 PNG
+                    Return Size.Empty ' 文件不是有效的 PNG
                 End If
 
                 ' 跳過接下來的 4 個字節 (IHDR 塊長度) 和 "IHDR" 字節
@@ -1644,11 +1723,11 @@ Partial Public Class Form1
         End If
         Panel9.Visible = If(CheckedListBox1_isCheck("隱藏壓縮檔案集合"), False, True)
         If CheckedListBox1_isCheck("隱藏預覽") Then
-            Button3.Visible = True
+            RemoveButton2.Visible = True
             Panel13.Visible = False
             Width = 800
         Else
-            Button3.Visible = False
+            RemoveButton2.Visible = False
             Panel13.Visible = True
             Width = 1412
         End If
@@ -1664,8 +1743,6 @@ Partial Public Class Form1
             End Try
         End If
         Form1_scale()
-        'KeyPreview = If(CheckedListBox1_isCheck("KeyPreview"), True, False)
-        ' Form2.KeyPreview = If(CheckedListBox1_isCheck("KeyPreview"), True, False)
         For Each checkeditem In OptionCheckedListBox.CheckedItems
             Select Case checkeditem.ToString
                 Case "取樣"
@@ -1692,14 +1769,10 @@ Partial Public Class Form1
                 '去掉數字較大的那一份檔案
                 Case "Combine trf files"
                     CheckedListBox1_setCheck("Auto Save", False)
-
-                    'Panel14.Size = New System.Drawing.Size(Panel14.Size.Width, Panel1.Size.Height * 2)
-
             End Select
         Next
 
     End Sub
-    'Dim previous_combobox3_text As String = String.Empty
     Private Async Sub PathComboBox_TextChanged(sender As Object, e As EventArgs) Handles PathComboBox.TextChanged
         ExtList.Items.Clear()
         If dataHasRead Or savingTrf Or isReadingData Then Return
@@ -1871,7 +1944,7 @@ Partial Public Class Form1
         ' 如果沒有設定，則使用預設的下載目錄
 
         ' 取得使用者設定的下載目錄
-        If Not downloadPath Then
+        If downloadPath Is Nothing Then
             downloadPath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) & "\Downloads"
         End If
         Dim record As New List(Of Integer)(2)
@@ -1955,14 +2028,16 @@ Partial Public Class Form1
     Dim volume As Integer = 0
     Public Sub Refresh_backup()
         If savingTrf Then Return
+        SaveTemp()          ' ← 新增
         Refresh_listbox_numbers()
-
+        If String.IsNullOrEmpty(PathComboBox.Text) Then Return
         'If PathComboBox.Text.EndsWith(".wmc") Then Return
         If PathComboBox.Text.Contains("backup") Then Return
+        If PathComboBox.Text.Contains("easyPreview_temp") Then Return
         If Not String.IsNullOrEmpty(SearchTextBox.Text) Then Return
         If Directory.Exists(PathComboBox.Text) Then Return
         If Not FileCollection.Items.Cast(Of String).SequenceEqual(backup) Then
-            backupUndo = backup
+            ' backupUndo = backup
             backup = FileCollection.Items.Cast(Of String).ToList
         End If
         If FileCollection.Items.Count = 0 Then Return
@@ -2004,15 +2079,6 @@ Partial Public Class Form1
     End Sub
     Public Sub WmcRefresh()
         Refresh_listbox_numbers()
-        'If Not subFileCollection.Items.Cast(Of String).ToList Is backup Then
-        '    backupUndo = backup
-        '    backup = subFileCollection.Items.Cast(Of String).ToList
-        'End If
-        'If CheckedListBox1_isCheck("Auto Save") Then
-        '    Form3.RadioButton15.Checked = True
-        '    Form3.Form3_Load(New Object, New EventArgs)
-        '    Form3.Button1_Click(New Object, New EventArgs)
-        'End If
         For Each webOrder As String In FileCollection.Items
             If Ext_judge(webOrder, "網頁") Then
 
@@ -2172,18 +2238,7 @@ Partial Public Class Form1
         targetList.SelectedIndex += 1
         targetList.SetSelected(targetList.SelectedIndex, False)
     End Sub
-    Private Sub Add_new_password(sender As Object, e As EventArgs) Handles Button5.Click
-        PasswordBox.Items.Add(TextBox4.Text)
-        Dim record As String = recordPath & "passward.txt"
-        If File.Exists(record) = False Then
-            Dim fs As FileStream = File.Create(record)
-            fs.Close()
-        End If
-        Using sr As New StreamWriter(record, True)
-            sr.WriteLine(TextBox4.Text)
-        End Using
-        TextBox4.Text = ""
-    End Sub
+
     Dim isCodeChange As Boolean = False
     Private Sub Add_new_path(target As ComboBox, saveName As String)
 
@@ -2195,8 +2250,8 @@ Partial Public Class Form1
         If String.IsNullOrEmpty(newItem) Then Return
 
         ' 避免多次 I/O，僅讀取一次文件
-        If System.IO.File.Exists(savePath) Then
-            saveItems = System.IO.File.ReadAllLines(savePath, Encoding.UTF8).ToList()
+        If File.Exists(savePath) Then
+            saveItems = File.ReadAllLines(savePath, Encoding.UTF8).ToList()
         End If
 
         ' 檢查是否為 .trf 檔案類型
@@ -2221,7 +2276,7 @@ Partial Public Class Form1
         target.Items.AddRange(saveItems.ToArray())
 
         ' 一次性寫入更新後的內容到文件
-        System.IO.File.WriteAllLines(savePath, saveItems, Encoding.UTF8)
+        File.WriteAllLines(savePath, saveItems, Encoding.UTF8)
 
         ' 設置狀態並更新 Text
         isCodeChange = True
@@ -2236,8 +2291,8 @@ Partial Public Class Form1
         If String.IsNullOrEmpty(target) Then Return
 
         ' 避免多次 I/O，僅讀取一次文件
-        If System.IO.File.Exists(savePath) Then
-            saveItems = System.IO.File.ReadAllLines(savePath, Encoding.UTF8).ToList()
+        If File.Exists(savePath) Then
+            saveItems = File.ReadAllLines(savePath, Encoding.UTF8).ToList()
         End If
 
         ' 如果已存在，則移動到列表頂部
@@ -2256,7 +2311,7 @@ Partial Public Class Form1
         Console.WriteLine(saveItems(0))
 
         ' 一次性寫入更新後的內容到文件
-        System.IO.File.WriteAllLines(savePath, saveItems, Encoding.UTF8)
+        File.WriteAllLines(savePath, saveItems, Encoding.UTF8)
     End Sub
 
     Private Sub ViewAllFilesInIso(Directorie As Object)
@@ -2268,7 +2323,7 @@ Partial Public Class Form1
             ViewAllFilesInIso(Directories)
         Next
     End Sub
-    Private Sub Delete_password(sender As Object, e As EventArgs) Handles Button7.Click
+    Private Sub Delete_password(sender As Object, e As EventArgs)
         PasswordBox.Items.Remove(PasswordBox.SelectedItem)
 
         Dim desk As String = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) & "\Documents"
@@ -2465,10 +2520,15 @@ Partial Public Class Form1
         If File.Exists(tar_file.ToString) Then curitem = tar_file.ToString
 
         If File.Exists(curitem) Then Return curitem
-        searchResult = EverythingSearcher.SearchFiles($"""{name}""", "")
+        searchResult = SearchFiles($"""{name}""", "")
         If searchResult.Count > 0 Then
             curitem = searchResult(0)
             If File.Exists(curitem) Then Return curitem
+        End If
+        ' ↓ 新增：本機找不到時，改查 Hydrus 資料庫
+        Dim noExt As String = Path.GetFileNameWithoutExtension(ori_curitem)
+        If Form2.GetHydrusImportedFiles().Contains(noExt) Then
+            Return "[Hydrus已匯入]" & noExt
         End If
         Return ori_curitem
     End Function
@@ -2547,6 +2607,21 @@ Partial Public Class Form1
         Dim last_write As String = ""
         Dim createTime As String = ""
         Dim installs() As String = New String() {}
+        ' ↓ 新增：Hydrus 項目直接用 API 取圖
+        If curitem.StartsWith("[Hydrus已匯入]") Then
+            Dim bmp As Bitmap = Await Form2.GetHydrusImageBitmap(curitem.Replace("[Hydrus已匯入]", ""))
+            If bmp Is Nothing Then
+                MessageLabel.Text = "無法從 Hydrus 載入圖片"
+                Return
+            End If
+            PictureBox1.Visible = True
+            RichTextBox1.Hide()
+            Label15.Show()
+            PictureBox1.Image = bmp
+            Label15.Text = bmp.Width & "px " & bmp.Height & "px"
+            Transfer_image_toForm2()
+            Return
+        End If
         If Not Ext_judge(curitem, "網頁") AndAlso Not Ext_judge(curitem, "目錄") Then
             If Not File.Exists(curitem) AndAlso FileCollection.Items.Count <> 0 Then
                 Dim newName As String = GetMovedFolder(curitem)
@@ -2683,6 +2758,7 @@ Partial Public Class Form1
             videoPanel.Show()
             VideoView1.Visible = If(CheckedListBox1_isCheck("ASMR播放模式"), False, True)
             RichTextBox1.Hide()
+            Transfer_media_toForm2()
             Dim sameMedia As Boolean = checkSameMedia(curitem)
             If sameMedia Then
                 _mediaPlayer.Play()
@@ -2905,8 +2981,7 @@ Partial Public Class Form1
         'CheckedListBox1_setCheck("隱藏壓縮檔案集合", False)
         If Sub_checkFileSelected() Then Return
         If CheckedListBox1_isCheck("鎖定") Then Return
-        release_all_process(False)
-        'targetList = subFileCollection
+        Release_all_process(False)
         If CheckedListBox1_isCheck("Close Preview") Then Return
         If SubFileCollection.Items.Count = 0 Or SubFileCollection.SelectedIndex = -1 Then Return
         Refresh_backup()
@@ -2980,6 +3055,7 @@ Partial Public Class Form1
                 DeviceComboBox.Show()
                 videoPanel.Show()
                 VideoView1.Visible = If(CheckedListBox1_isCheck("ASMR播放模式"), False, True)
+                Transfer_media_toForm2()
                 Dim sameMedia As Boolean = checkSameMedia(curitem)
                 If sameMedia Then
                     _mediaPlayer.Play()
@@ -3124,7 +3200,7 @@ Partial Public Class Form1
 
     Public Async Sub OnButton4Click(sender As Object, e As EventArgs) Handles Button4.Click
         Dim control As String = GroupBox2.Controls.OfType(Of RadioButton)().FirstOrDefault(Function(n) n.Checked).Name
-        If control = "SpecialButton" AndAlso targetList Is SubFileCollection Then
+        If ComboBox7.Text = "sendtoDL" AndAlso targetList Is SubFileCollection Then
             targetList = FileCollection
             OnButton4Click(sender, e)
             Return
@@ -3320,28 +3396,40 @@ Partial Public Class Form1
                             Dim ext As String = Path.GetExtension(foundfile).ToLower
                             Dim rename As String = Path.GetFileNameWithoutExtension(foundfile)
                             Dim entryCount As Short = 0
-                            Dim extractedCount As Short = 0
+                            Console.WriteLine(foundfile)
+                            Console.WriteLine(targetList.Name)
                             Try
                                 archive = ArchiveFactory.OpenArchive(foundfile)
-                            Catch
-                                Dim passward = try_password(foundfile, 0)
-                                archive = ArchiveFactory.OpenArchive(foundfile, New SharpCompress.Readers.ReaderOptions With {.Password = passward})
+                            Catch ex As Exception
+                                Console.WriteLine(ex)
+                                Return
                             End Try
-                            'ProgressBar1.Maximum = archive.Entries.Where(Function(ex) Not ex.IsDirectory).Sum(Function(ex) ex.Size)
-                            'ProgressBar1.Value = 0
+
+                            Dim totalSize As Long = archive.Entries.Where(Function(en) Not en.IsDirectory).Sum(Function(en) en.Size)
+                            ProgressBar1.Maximum = If(totalSize > 0, CInt(Math.Min(totalSize, Integer.MaxValue)), 1)
+                            ProgressBar1.Value = 0
+                            Dim extractedSize As Long = 0
+
+                            Dim usedirs As String() = {TargetComboBox.Text, Path.GetDirectoryName(foundfile)}
+                            Dim usedir As String = usedirs.FirstOrDefault(Function(s) Not String.IsNullOrWhiteSpace(s))
+
+                            Dim fullname As String = usedir & Path.DirectorySeparatorChar & rename
+                            If CheckedListBox1_isCheck("解壓不建立資料夾") Then
+                                fullname = usedir
+                            End If
+                            Directory.CreateDirectory(fullname)
                             For Each entry In archive.Entries
                                 entryCount += 1
                                 If Not entry.IsDirectory Then
                                     Console.WriteLine(entry.Key)
-                                    entry.WriteToDirectory(TargetComboBox.Text & Path.DirectorySeparatorChar & rename, New ExtractionOptions With
-                                  {.ExtractFullPath = True, .Overwrite = True})
-                                    extractedCount += 1
-                                    Dim percent = CInt((extractedCount / entryCount) * 100)
-                                    ProgressBar1.Value = percent
+                                    entry.WriteToDirectory(fullname, New ExtractionOptions With
+                                        {.ExtractFullPath = True, .Overwrite = True})
+                                    extractedSize += entry.Size
+                                    ProgressBar1.Value = CInt(Math.Min(extractedSize, ProgressBar1.Maximum))
                                 End If
                             Next
                             archive.Dispose()
-                            If CheckedListBox1_isCheck("Delete After Compress/Decompress") Then
+                            If CheckedListBox1_isCheck("解壓縮後刪除") Then
                                 Try
                                     My.Computer.FileSystem.DeleteFile(foundfile)
                                 Catch ex As Exception
@@ -3460,6 +3548,8 @@ Partial Public Class Form1
                         doc.Close()
                     Case "sendtoDL"
                         Await SendToDownloadService(collections.ToList())
+                    Case "產生網址"
+                        Generate_webAddress(collections.ToList())
                 End Select
 
         End Select
@@ -3563,10 +3653,17 @@ Partial Public Class Form1
                     Dim lePath As String = "C:\Locale.Emulator.2.5.0.1\LEProc.exe"
                     p.FileName = lePath
                     p.Arguments = $"-runas {guidNumber} ""{exeName}"""
-                    p.UseShellExecute = False
+                    p.UseShellExecute = True
                     p.WorkingDirectory = Path.GetDirectoryName(lePath)
                     Dim res As Process = Process.Start(p)
                     res.WaitForInputIdle(5000)
+                Else
+                    Dim psi As New ProcessStartInfo With {
+                    .FileName = fileLabel,
+                    .WorkingDirectory = Path.GetDirectoryName(fileLabel),
+                    .UseShellExecute = True
+                }
+                    Process.Start(psi)
                 End If
             Else
                 Dim psi As New ProcessStartInfo With {
@@ -3833,16 +3930,7 @@ Or NotifyFilters.DirectoryName),
             If s.Contains("CELSYSUserData") Or s.Contains("previewthumb") Then
                 Return False
             End If
-            If FileCollection.SelectedItem = s Then
-                Dim selectIndex = FileCollection.SelectedIndex
-                FileCollection.Items.Remove(s)
-                FileCollection.Items.Add(s)
-                FileCollection.SelectedIndex = selectIndex
-            Else
-                FileCollection.Items.Remove(s)
-                FileCollection.Items.Add(s)
-            End If
-            Refresh_backup()
+            AddLink(s)
         End If
         Return True
     End Function
@@ -3854,7 +3942,7 @@ Or NotifyFilters.DirectoryName),
     End Sub
 
     Dim WithEvents Client As New WebClient()
-    Public Sub Button9_Click(sender As Object, e As EventArgs) Handles Button9.Click
+    Public Sub DownloadButton_Click(sender As Object, e As EventArgs) Handles DownloadButton.Click
         If Form2.WebView21.Visible = False Then Return
         Add_new_path(TargetComboBox, "des_pathrecord.txt")
         Form2.CheckWebSite()
@@ -3893,6 +3981,7 @@ Or NotifyFilters.DirectoryName),
         Transform_index_status_to_Form2()
     End Sub
     Private Sub VideoView1_DoubleClick(sender As Object, e As EventArgs) Handles VideoView1.DoubleClick
+        If _mediaPlayer.Media Is Nothing Then Return
         Form2.Show()
         Hide()
         Form2.MediaMode()
@@ -3907,7 +3996,12 @@ Or NotifyFilters.DirectoryName),
         Return True
     End Function
 
-    Public Sub Remove_Button(sender As Object, e As EventArgs) Handles Button11.Click, Button3.Click
+    Public Sub Remove_Button(sender As Object, e As EventArgs) Handles RemoveButton1.Click, RemoveButton2.Click, RemoveButton3.Click
+        If targetList Is SubFileCollection Then
+            RemoveSubFileItems()
+            Return
+        End If
+
         Dim close_preview_checked As Boolean = CheckedListBox1_isCheck("Close Preview")
         If CheckBox5.Checked = True Then
             Dim delete_items As New List(Of String)
@@ -3925,16 +4019,10 @@ Or NotifyFilters.DirectoryName),
             Dim list_backup As New List(Of String)
             list_backup.AddRange(FileCollection.SelectedItems.Cast(Of String).ToArray())
             now_select = FileCollection.SelectedIndex
-            '     MsgBox("backup=" & list_backup.Count &
-            'vbCrLf &
-            '"selected=" & FileCollection.SelectedItems.Count)
-            'FileCollection.ClearSelected()
             For Each i In list_backup
-                'MsgBox(i)
                 FileCollection.Items.Remove(i)
                 If Not String.IsNullOrEmpty(SearchTextBox.Text) Then backup.Remove(i)
             Next
-            'MsgBox("移除完成")
             Dim itemCount As Integer = FileCollection.Items.Count
             If itemCount > 0 Then
                 FileCollection.SelectedIndex = Math.Min(now_select, itemCount - 1)
@@ -3943,9 +4031,25 @@ Or NotifyFilters.DirectoryName),
         CheckedListBox1_setCheck("Close Preview", close_preview_checked)
     End Sub
 
-    Private Sub Button12_Click(sender As Object, e As EventArgs) Handles Button12.Click
-        SubFileCollection.Items.RemoveAt(SubFileCollection.SelectedIndex)
+    Private Sub RemoveSubFileItems()
+        If CheckBox5.Checked = True Then
+            SubFileCollection.Items.Clear()
+
+        Else
+            Dim now_select As Integer = SubFileCollection.SelectedIndex
+            Dim list_backup As New List(Of String)
+            list_backup.AddRange(SubFileCollection.SelectedItems.Cast(Of String).ToArray())
+            For Each i In list_backup
+                SubFileCollection.Items.Remove(i)
+            Next
+            Dim itemCount As Integer = SubFileCollection.Items.Count
+            If itemCount > 0 Then
+                SubFileCollection.SelectedIndex = Math.Min(now_select, itemCount - 1)
+            End If
+        End If
+        Refresh_listbox_numbers()
     End Sub
+
 
     Public Sub CheckedListBox1_setCheck(name As String, value As Boolean)
         For i = 0 To OptionCheckedListBox.Items.Count - 1
@@ -3973,14 +4077,15 @@ Or NotifyFilters.DirectoryName),
         "執行後移出", "執行後移到最後一項",
          "取消自動刪除重複", "Combine trf files",
          "locale emulator", "locale remulator",
-         "鎖定", "ASMR播放模式", "使用nconvert", "imgToPdf打印文件名"
+         "鎖定", "ASMR播放模式", "使用nconvert", "imgToPdf打印文件名",
+         "解壓不建立資料夾", "解壓縮後刪除"
     }
 
         Dim comboBox7Items As String() = {
-        "Rename", "sendtoDL", "自動分類", "加標籤", "imgToPdf",
-        "Compression", "Decompression", "Set Up",
-        "檢查路徑", "檢查網址", "計算"
-    }
+        "Rename", "sendtoDL", "自動分類", "產生網址", "Decompression", "imgToPdf"}
+        '"Compression",  "Set Up",
+        '"檢查路徑", "檢查網址", "計算"
+
 
         Dim comboBox5Items As String() = {
         "不重播", "自動重播(單首)", "自動重播(全部)"
@@ -4042,7 +4147,9 @@ Or NotifyFilters.DirectoryName),
         End If
     End Sub
     Private Sub EditItem()
+        If FileCollection.SelectedIndex = -1 Then Return
         Dim input As String = InputBox("編輯地址：", DefaultResponse:=FileCollection.SelectedItem)
+        If String.IsNullOrEmpty(input) Then Return
         FileCollection.Items(FileCollection.SelectedIndex) = input
     End Sub
     Public Sub AddItem_from_clipboard(sender As Object, e As EventArgs)
@@ -4051,6 +4158,7 @@ Or NotifyFilters.DirectoryName),
         If control Is Nothing Then Return
 
         Console.WriteLine($"add item from {control}")
+        targetList = control
         AddItem(Setdata_from_clipboard())
     End Sub
     Public Sub AddItem_from_textbox(sender As Object, e As EventArgs)
@@ -4071,12 +4179,13 @@ Or NotifyFilters.DirectoryName),
         If Not CheckedListBox1_isCheck("插入選取的下一項") Then
             ' 不需要插入，直接處理
             For Each item In targets
-                AddLink(Standardized_denomination(item))
+                AddLink(Standardized_denomination(item), needBackup:=False)
             Next
             MessageLabel.Text = "已加入 " & targets.Length & " 個項目"
         Else
             InsertLink(targets)
         End If
+        Refresh_backup()
     End Sub
     Public Sub AddItem(target As String)
         AddItem({target})
@@ -4126,6 +4235,7 @@ Or NotifyFilters.DirectoryName),
     End Sub
 
     Private Sub Button13_Click(sender As Object, e As EventArgs) Handles Button13.Click
+        SaveTemp()
         Form1_Close(sender, New CancelEventArgs)
         FileCollection.Items.Clear()
         CheckedListBox1_setCheck("Auto Save", False)
@@ -4182,13 +4292,16 @@ Or NotifyFilters.DirectoryName),
             _mediaPlayer.Dispose()
             _mediaPlayer = Nothing
             _mediaPlayer = New MediaPlayer(_libvlc)
+            ConfigureMediaPlayerInput()
             AddHandler _mediaPlayer.EndReached, AddressOf MediaPlayer_EndReached
             AddHandler _mediaPlayer.TimeChanged, AddressOf OnTimeChanged
             Dim media As New Media(_libvlc, nowplayfile, FromType.FromPath)
             ' 加載字幕
             _mediaPlayer.Media = media
             'addsubtitle(curitem)
-            VideoView1.MediaPlayer = _mediaPlayer
+            If ActiveVideoView Is Nothing OrElse ActiveVideoView.IsDisposed Then ActiveVideoView = VideoView1
+            ActiveVideoView.MediaPlayer = _mediaPlayer
+            If ActiveVideoView IsNot VideoView1 Then Form2.AttachPlayerEvents()
             _mediaPlayer.Play()
             _mediaPlayer.Time = nowposition
 
@@ -4218,7 +4331,7 @@ Or NotifyFilters.DirectoryName),
     Private Sub Form1_UnActiveControl(sender As Object, e As EventArgs)
         ActiveControl = Nothing
     End Sub
-    Private Sub PlayOrPause() Handles Button24.Click
+    Public Sub PlayOrPause() Handles Button24.Click
         'Console.WriteLine("State change")
         '
         If _mediaPlayer.Media Is Nothing Then Return
@@ -4249,7 +4362,7 @@ Or NotifyFilters.DirectoryName),
             RichTextBox_saveText()
         End If
     End Sub
-    Public Sub Form1_KeyDown(sender As Object, e As KeyEventArgs) Handles Me.KeyDown
+    Private Sub Form1_KeyDown(sender As Object, e As KeyEventArgs) Handles Me.KeyDown
         If Me.ActiveControl Is RichTextBox1 Then Return
         Select Case e.KeyCode
             Case Keys.End
@@ -4291,7 +4404,7 @@ Or NotifyFilters.DirectoryName),
         End If
         Select Case e.KeyCode
             Case Keys.D
-                Button9_Click(sender, New EventArgs)
+                DownloadButton_Click(sender, New EventArgs)
             'Case Keys.R
             '    Button11_Click_1(sender, New EventArgs)
             Case Keys.A
@@ -4300,18 +4413,17 @@ Or NotifyFilters.DirectoryName),
                 OnButton4Click(sender, New EventArgs)
             Case Keys.Z
 
-                listUndo()
+                ListUndo()
             Case Keys.C
                 Clipboard_SetText(targetList, e)
             Case Keys.X
                 Clipboard_SetText(targetList, e)
                 Remove_Button(sender, New EventArgs)
             Case Keys.V
-                'If targetList Is Nothing Or PathComboBox.Text.Contains("ASMR") Then 
                 targetList = FileCollection
                 AddItem(Setdata_from_clipboard())
             Case Keys.End
-                listRearrange(FileCollection.Items.Count)
+                ListRearrange(FileCollection.Items.Count)
         End Select
     End Sub
     Private Sub RichTextBox_saveText()
@@ -4347,7 +4459,7 @@ Or NotifyFilters.DirectoryName),
 
 
 
-    Public Sub AddLink(item As String, Optional islabel As Boolean = False)
+    Public Sub AddLink(item As String, Optional islabel As Boolean = False, Optional needBackup As Boolean = True)
 
         '先判斷在列表中的有無標記
         Dim compare As String
@@ -4380,7 +4492,7 @@ Or NotifyFilters.DirectoryName),
                 targetList.SelectedItem = selected_item
             End If
         End If
-        Refresh_backup()
+        If needBackup Then Refresh_backup()
     End Sub
     Public Sub InsertLink(targets As String())
         ' 需要插入選定索引的下一項
@@ -4596,6 +4708,19 @@ Or NotifyFilters.DirectoryName),
             Form3.Close()
         End If
     End Sub
+
+    Private Sub SaveTemp()
+        If Not String.IsNullOrEmpty(PathComboBox.Text) Then Return     ' 已開啟檔案，由原本流程存檔
+        If Not String.IsNullOrEmpty(SearchTextBox.Text) Then Return    ' 搜尋中的清單是過濾後的               ' 空清單不覆蓋
+        Dim selectedIndex As Integer = FileCollection.SelectedIndex
+        Dim collectionItems As List(Of String) = FileCollection.Items.Cast(Of String).ToList()
+        collectionItems.Add("[selected]" & FileCollection.SelectedIndex.ToString)
+        Try
+            File.WriteAllLines(tempPath, collectionItems.Cast(Of String), Encoding.UTF8)
+        Catch ex As Exception
+            Console.WriteLine("暫存失敗：" & ex.Message)
+        End Try
+    End Sub
     Public Function PathRename()
         Dim filename As String
         Dim directoryName As String
@@ -4633,8 +4758,6 @@ Or NotifyFilters.DirectoryName),
             '' 判斷滑鼠是否在控制項範圍內
             If sender Is FileCollection Then File_Preview(True)
             If sender Is SubFileCollection Then Archive_Preview(sender, e)
-            'If fileCollection.ClientRectangle.Contains(pt) Then targetList = fileCollection
-            'If subFileCollection.ClientRectangle.Contains(pt) Then targetList = subFileCollection
             Dim dataObj As New DataObject()
             Dim isAllFile As Boolean = True
             For Each item In fileList
@@ -4734,7 +4857,7 @@ Or NotifyFilters.DirectoryName),
 
     End Sub
 
-    Public Function Setdata_from_clipboard()
+    Public Function Setdata_from_clipboard() As String()
         Dim items As New List(Of String)
 
         If Clipboard.ContainsFileDropList Then
@@ -5001,59 +5124,59 @@ Public NotInheritable Class Constants
     End Function
 End Class
 
-Module NamedPipeUtils
-    <StructLayout(LayoutKind.Sequential, CharSet:=CharSet.Unicode)>
-    Public Structure WIN32_FIND_DATA
-        Public dwFileAttributes As UInteger
-        <MarshalAs(UnmanagedType.ByValArray, SizeConst:=8)>
-        Public ftCreationTime As Byte()
-        <MarshalAs(UnmanagedType.ByValArray, SizeConst:=8)>
-        Public ftLastAccessTime As Byte()
-        <MarshalAs(UnmanagedType.ByValArray, SizeConst:=8)>
-        Public ftLastWriteTime As Byte()
-        Public nFileSizeHigh As UInteger
-        Public nFileSizeLow As UInteger
-        Public dwReserved0 As UInteger
-        Public dwReserved1 As UInteger
-        <MarshalAs(UnmanagedType.ByValTStr, SizeConst:=260)>
-        Public cFileName As String
-        <MarshalAs(UnmanagedType.ByValTStr, SizeConst:=14)>
-        Public cAlternateFileName As String
-    End Structure
+'Module NamedPipeUtils
+'    <StructLayout(LayoutKind.Sequential, CharSet:=CharSet.Unicode)>
+'    Public Structure WIN32_FIND_DATA
+'        Public dwFileAttributes As UInteger
+'        <MarshalAs(UnmanagedType.ByValArray, SizeConst:=8)>
+'        Public ftCreationTime As Byte()
+'        <MarshalAs(UnmanagedType.ByValArray, SizeConst:=8)>
+'        Public ftLastAccessTime As Byte()
+'        <MarshalAs(UnmanagedType.ByValArray, SizeConst:=8)>
+'        Public ftLastWriteTime As Byte()
+'        Public nFileSizeHigh As UInteger
+'        Public nFileSizeLow As UInteger
+'        Public dwReserved0 As UInteger
+'        Public dwReserved1 As UInteger
+'        <MarshalAs(UnmanagedType.ByValTStr, SizeConst:=260)>
+'        Public cFileName As String
+'        <MarshalAs(UnmanagedType.ByValTStr, SizeConst:=14)>
+'        Public cAlternateFileName As String
+'    End Structure
 
-    <DllImport("kernel32.dll", CharSet:=CharSet.Unicode, SetLastError:=True)>
-    Private Function FindFirstFile(lpFileName As String, ByRef lpFindFileData As WIN32_FIND_DATA) As IntPtr
-    End Function
+'    <DllImport("kernel32.dll", CharSet:=CharSet.Unicode, SetLastError:=True)>
+'    Private Function FindFirstFile(lpFileName As String, ByRef lpFindFileData As WIN32_FIND_DATA) As IntPtr
+'    End Function
 
-    <DllImport("kernel32.dll", SetLastError:=True)>
-    Private Function FindNextFile(hFindFile As IntPtr, ByRef lpFindFileData As WIN32_FIND_DATA) As Boolean
-    End Function
+'    <DllImport("kernel32.dll", SetLastError:=True)>
+'    Private Function FindNextFile(hFindFile As IntPtr, ByRef lpFindFileData As WIN32_FIND_DATA) As Boolean
+'    End Function
 
-    <DllImport("kernel32.dll", SetLastError:=True)>
-    Private Function FindClose(hFindFile As IntPtr) As Boolean
-    End Function
+'    <DllImport("kernel32.dll", SetLastError:=True)>
+'    Private Function FindClose(hFindFile As IntPtr) As Boolean
+'    End Function
 
-    Public Function ListNamedPipes(Optional prefix As String = "") As List(Of String)
-        Dim pipes As New List(Of String)()
-        Dim findData As New WIN32_FIND_DATA()
-        Dim pipePath As String = "\\.\pipe\*"
-        Dim hFind As IntPtr = FindFirstFile(pipePath, findData)
+'    Public Function ListNamedPipes(Optional prefix As String = "") As List(Of String)
+'        Dim pipes As New List(Of String)()
+'        Dim findData As New WIN32_FIND_DATA()
+'        Dim pipePath As String = "\\.\pipe\*"
+'        Dim hFind As IntPtr = FindFirstFile(pipePath, findData)
 
-        If hFind = IntPtr.Zero Then
-            Return pipes ' 如果找不到任何命名管道，返回空列表
-        End If
+'        If hFind = IntPtr.Zero Then
+'            Return pipes ' 如果找不到任何命名管道，返回空列表
+'        End If
 
-        Try
-            Do
-                Dim pipeName As String = findData.cFileName
-                If Not String.IsNullOrEmpty(pipeName) AndAlso pipeName.StartsWith(prefix) Then
-                    pipes.Add(pipeName)
-                End If
-            Loop While FindNextFile(hFind, findData)
-        Finally
-            FindClose(hFind)
-        End Try
+'        Try
+'            Do
+'                Dim pipeName As String = findData.cFileName
+'                If Not String.IsNullOrEmpty(pipeName) AndAlso pipeName.StartsWith(prefix) Then
+'                    pipes.Add(pipeName)
+'                End If
+'            Loop While FindNextFile(hFind, findData)
+'        Finally
+'            FindClose(hFind)
+'        End Try
 
-        Return pipes
-    End Function
-End Module
+'        Return pipes
+'    End Function
+'End Module

@@ -24,7 +24,7 @@ Partial Class Form2
     Private Sub InitializeComponent()
         Me.components = New System.ComponentModel.Container()
         Dim resources As System.ComponentModel.ComponentResourceManager = New System.ComponentModel.ComponentResourceManager(GetType(Form2))
-        Me.PictureBox1 = New System.Windows.Forms.PictureBox()
+        Me.PictureBox1 = New MangaPictureBox()
         Me.ContextMenuStrip1 = New System.Windows.Forms.ContextMenuStrip(Me.components)
         Me.Button5 = New System.Windows.Forms.Button()
         Me.Button6 = New System.Windows.Forms.Button()
@@ -57,6 +57,7 @@ Partial Class Form2
         Me.FlowLayoutPanel1 = New System.Windows.Forms.FlowLayoutPanel()
         Me.Button10 = New System.Windows.Forms.Button()
         Me.Label3 = New System.Windows.Forms.Label()
+        Me.MangaCheckBox = New System.Windows.Forms.CheckBox()
         CType(Me.PictureBox1, System.ComponentModel.ISupportInitialize).BeginInit()
         Me.Panel1.SuspendLayout()
         Me.videoPanel.SuspendLayout()
@@ -385,6 +386,7 @@ Partial Class Form2
         Me.FlowLayoutPanel1.Controls.Add(Me.Button4)
         Me.FlowLayoutPanel1.Controls.Add(Me.Button7)
         Me.FlowLayoutPanel1.Controls.Add(Me.Label3)
+        Me.FlowLayoutPanel1.Controls.Add(Me.MangaCheckBox)
         Me.FlowLayoutPanel1.Dock = System.Windows.Forms.DockStyle.Bottom
         Me.FlowLayoutPanel1.FlowDirection = System.Windows.Forms.FlowDirection.RightToLeft
         Me.FlowLayoutPanel1.Location = New System.Drawing.Point(0, 779)
@@ -410,6 +412,16 @@ Partial Class Form2
         Me.Label3.Size = New System.Drawing.Size(37, 33)
         Me.Label3.TabIndex = 15
         Me.Label3.Text = "Label3"
+        '
+        'MangaCheckBox
+        '
+        Me.MangaCheckBox.AutoSize = True
+        Me.MangaCheckBox.Location = New System.Drawing.Point(230, 3)
+        Me.MangaCheckBox.Name = "MangaCheckBox"
+        Me.MangaCheckBox.Size = New System.Drawing.Size(72, 16)
+        Me.MangaCheckBox.TabIndex = 17
+        Me.MangaCheckBox.Text = "漫畫模式"
+        Me.MangaCheckBox.UseVisualStyleBackColor = True
         '
         'Form2
         '
@@ -442,7 +454,7 @@ Partial Class Form2
 
     End Sub
 
-    Friend WithEvents PictureBox1 As PictureBox
+    Friend WithEvents PictureBox1 As MangaPictureBox
     Friend WithEvents Button5 As Button
     Friend WithEvents Button6 As Button
     Friend WithEvents ContextMenuStrip1 As ContextMenuStrip
@@ -475,4 +487,5 @@ Partial Class Form2
     Friend WithEvents TrackBar1 As TrackBar
     Friend WithEvents Button25 As Button
     Friend WithEvents Button8 As Button
+    Friend WithEvents MangaCheckBox As CheckBox
 End Class
