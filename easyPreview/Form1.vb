@@ -1474,39 +1474,29 @@ Partial Public Class Form1
         Dim ext = Path.GetExtension(oripath)
         Console.WriteLine(oripath)
         If ext = ".apr" Then Return
-        If ext <> ".txt" Then CheckedListBox1_setCheck("Auto Save", True)
-        If oripath.Contains("clip") Then
-            CheckedListBox1_setCheck("clip啟動", True)
-            CheckedListBox1_setCheck("使用nconvert", True)
-            RadioButton2.Checked = True
-            RadioButton2_Watch(New Object, New EventArgs)
-        ElseIf oripath.Contains("網頁") Or oripath.Contains("[web]") Or oripath.Contains("dlsite") Or oripath.Contains("hanime") Then
-            CheckedListBox1_setCheck("重複移到最底", True)
-            CheckedListBox1_setCheck("隱藏預覽", True)
-        ElseIf oripath.Contains("開啟") Then
-            CheckedListBox1_setCheck("執行後移到最後一項", True)
-            CheckedListBox1_setCheck("重複移到最底", True)
-        ElseIf oripath.IndexOf("ASMR", StringComparison.OrdinalIgnoreCase) > 0 Then
-            CheckedListBox1_setCheck("ASMR播放模式", True)
-            CheckedListBox1_setCheck("移動時選取原項", True)
-            CheckedListBox1_setCheck("隱藏壓縮檔案集合", False)
-            MeasureDevice("耳機")
-            ' If ComboBox6.MaxLength = 0 Then ComboBox6_click(New Object, New EventArgs)
-        ElseIf oripath.Contains("遊戲公告") Then
-            CheckedListBox1_setCheck("取消自動刪除重複", True)
-
-        ElseIf oripath.Contains("遊戲") Then
-            ' If ComboBox6.MaxLength = 0 Then ComboBox6_click(New Object, New EventArgs)
-
-            game_Watch(New Object, New EventArgs)
-            CheckedListBox1_setCheck("locale emulator", True)
-            CheckedListBox1_setCheck("隱藏預覽", True)
-            CheckedListBox1_setCheck("隱藏壓縮檔案集合", True)
-            CheckedListBox1_setCheck("重複移到最底", True)
-            'CheckedListBox1_setCheck("關閉自動修正", True)
+        ' 勾選項目、輸出裝置、監看資料夾都寫在 Documents\easyPreview\openRules.ini
+        Dim common As OpenRule = OpenRules.Common()
+        If Not common("autoCheckExcludeExt").Contains(ext, StringComparer.OrdinalIgnoreCase) Then
+            SetChecks(common("check"), True)
+        End If
+        Dim rule As OpenRule = OpenRules.Find(oripath)
+        If rule IsNot Nothing Then
+            SetChecks(rule("check"), True)
+            SetChecks(rule("uncheck"), False)
+            SelectDevice(rule("device"))
+            StartWatch(rule("watch"))
+            If rule.IsTrue("fileWatcher") Then
+                RadioButton2.Checked = True
+                StartWatch(common("fileWatcherPaths"))
+            End If
         End If
         Dim filename As String = Path.GetFileName(oripath)
         Form3.FileNameTextBox.Text = filename
+    End Sub
+    Private Sub SetChecks(names As String(), value As Boolean)
+        For Each name As String In names
+            CheckedListBox1_setCheck(name, value)
+        Next
     End Sub
     Public Sub Output_file_label(sender As Object, e As EventArgs) Handles Button8.Click
         Form3.Show()
@@ -1788,11 +1778,15 @@ Partial Public Class Form1
         End Try
     End Function
 
+    Private optionUpdatePending As Boolean = False
     Private Sub CheckedListBox1_ItemCheck(ByVal sender As Object, ByVal e As ItemCheckEventArgs) Handles OptionCheckedListBox.ItemCheck
-        Me.BeginInvoke(CType(Function()
-                                 OptionBox_CheckedChanged(sender, e)
-                                 Return True
-                             End Function, MethodInvoker))
+        ' 一次勾選多項時只需更新一次畫面
+        If optionUpdatePending Then Return
+        Me.BeginInvoke(New MethodInvoker(Sub()
+                                             optionUpdatePending = False
+                                             OptionBox_CheckedChanged(sender, e)
+                                         End Sub))
+        optionUpdatePending = True
     End Sub
 
     Private Sub OptionBox_CheckedChanged(sender As Object, e As EventArgs)
@@ -3917,15 +3911,17 @@ Or NotifyFilters.DirectoryName),
         '--------------------------------------------------------------------------
     End Function
     Private Sub RadioButton2_Watch(sender As Object, e As EventArgs) Handles RadioButton2.Click
-        Dim watcher1 = get_file_watch("C:\")
-        Dim watcher2 = get_file_watch("E:\")
-        Dim watcher3 = get_file_watch("F:\")
-    End Sub
-    Private Sub Game_Watch(sender As Object, e As EventArgs)
-        Dim watcher1 = Get_file_watch("F:\galgame")
-        Dim watcher2 = Get_file_watch("F:\工口rpg")
+        StartWatch(OpenRules.Common()("fileWatcherPaths"))
     End Sub
 
+    ' 已在監看的資料夾不重複建立，否則每次重新載入清單，同一個新檔案就會多觸發一次
+    Private ReadOnly activeWatchers As New Dictionary(Of String, FileSystemWatcher)(StringComparer.OrdinalIgnoreCase)
+    Private Sub StartWatch(folders As String())
+        For Each folder As String In folders
+            If activeWatchers.ContainsKey(folder) OrElse Not Directory.Exists(folder) Then Continue For
+            activeWatchers(folder) = Get_file_watch(folder)
+        Next
+    End Sub
 
     Private Sub OnChanged(source As Object, e As FileSystemEventArgs)
         'check_order(e.FullPath)
@@ -4366,8 +4362,9 @@ Or NotifyFilters.DirectoryName),
             DeviceComboBox.Items.Add(device.Description)
             Console.WriteLine($"   子設備: {device.DeviceIdentifier} - {device.Description}")
         Next
+        If DeviceComboBox.Items.Count = 0 Then Return
         If String.IsNullOrEmpty(originselectitem) Then
-            DeviceComboBox.SelectedIndex = 0
+            If Not SelectDevice(OpenRules.Common()("device")) Then DeviceComboBox.SelectedIndex = 0
         Else
             DeviceComboBox.SelectedItem = originselectitem
         End If
@@ -4375,15 +4372,28 @@ Or NotifyFilters.DirectoryName),
     ' 設置指定的音訊輸出設備
 
     Private Sub DeviceComboBox_SelectedIndexChanged(sender As Object, e As EventArgs) Handles DeviceComboBox.SelectedIndexChanged
+        If DeviceComboBox.SelectedIndex = -1 Then Return
         Dim deviceIdentifier As String = _mediaPlayer.AudioOutputDeviceEnum(DeviceComboBox.SelectedIndex).DeviceIdentifier ' 獲取設備標識符
         _mediaPlayer.SetOutputDevice(deviceIdentifier)
     End Sub
 
-    Private Sub MeasureDevice(deviceName As String)
-        If DeviceComboBox.SelectedItem.contains(deviceName) Then Return
-        If DeviceComboBox.FindString(deviceName) = -1 Then Return
-        DeviceComboBox.SelectedIndex = DeviceComboBox.FindString(deviceName)
-    End Sub
+    ' 依序尋找名稱包含關鍵字的輸出裝置，選取第一個找到的；都找不到則維持原狀並回傳 False
+    Private Function SelectDevice(keywords As String()) As Boolean
+        For Each keyword As String In keywords
+            ' 目前的裝置已符合就不切換
+            If DeviceComboBox.SelectedItem IsNot Nothing AndAlso DeviceMatches(DeviceComboBox.SelectedItem, keyword) Then Return True
+            For i = 0 To DeviceComboBox.Items.Count - 1
+                If DeviceMatches(DeviceComboBox.Items(i), keyword) Then
+                    DeviceComboBox.SelectedIndex = i
+                    Return True
+                End If
+            Next
+        Next
+        Return False
+    End Function
+    Private Shared Function DeviceMatches(device As Object, keyword As String) As Boolean
+        Return device.ToString().IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0
+    End Function
     Private Sub Form1_UnActiveControl(sender As Object, e As EventArgs)
         ActiveControl = Nothing
     End Sub

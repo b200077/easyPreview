@@ -545,6 +545,7 @@
     <Compile Include="tryBrowser.vb">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="OpenRules.vb" />
     <Compile Include="MangaPictureBox.vb">
       <SubType>Component</SubType>
     </Compile>
