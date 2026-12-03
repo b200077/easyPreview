@@ -192,6 +192,7 @@ Partial Public Class Form1
         ConfigureMediaPlayerInput()
         VideoView1.MediaPlayer = _mediaPlayer
         ActiveVideoView = VideoView1
+        StartWindowPipe()
     End Sub
 
     '===== 影片輸出在 Form1 / Form2 之間切換 =====
@@ -316,10 +317,262 @@ Partial Public Class Form1
     '===== Named pipe 通訊 =====
     ' 檔案 pipe：每個視窗只保留「目前開啟檔案」那一條（"easyPreview <路徑>"），切換路徑時關閉舊的
     ' 關閉紀錄 pipe：勾選「紀錄關閉視窗」時啟動一次，取消勾選時停止
+    ' 遠端控制 pipe：固定名稱，給網站伺服器 (/order) 使用；由「最後被啟用的視窗」持有
     Private Const CloseRecordPipeName As String = "easyPreview CloseRecord"
+    Public Const RemotePipeName As String = "easyPreview Remote"
     Private filePipeName As String = Nothing
     Private filePipeCts As CancellationTokenSource = Nothing
     Private closeRecordCts As CancellationTokenSource = Nothing
+    Private remoteCts As CancellationTokenSource = Nothing
+
+    ' 視窗被啟用時接手遠端控制：先請目前持有者釋放，再啟動自己的 pipe 伺服器
+    Private Sub ClaimRemotePipe() Handles Me.Activated
+        If remoteCts IsNot Nothing Then Return   ' 本視窗已是持有者
+        remoteCts = New CancellationTokenSource()
+        Dim token As CancellationToken = remoteCts.Token
+        Task.Run(Async Function()
+                     SendPipeMessage("release", RemotePipeName)
+                     ' 最多等約 3 秒；仍被佔用就放棄，下次啟用視窗時再搶
+                     Await RunPipeServerAsync(RemotePipeName, token, AddressOf HandleRemoteMessage, busyRetryMs:=150, maxBusyRetries:=20)
+                     If Not token.IsCancellationRequested Then
+                         InvokeOnUi(Sub()
+                                        If remoteCts IsNot Nothing AndAlso remoteCts.Token = token Then remoteCts = Nothing
+                                    End Sub)
+                     End If
+                 End Function)
+    End Sub
+
+    Private Sub ReleaseRemotePipe()
+        remoteCts?.Cancel()
+        remoteCts = Nothing
+    End Sub
+
+    '===== 視窗 pipe（雙向）：每個 easyPreview 視窗（= 一個程序）一條 "easyPreview Window <PID>" =====
+    ' 網站伺服器列舉這些 pipe 取得所有視窗狀態，並可指定視窗控制。
+    ' 協定：伺服器寫一行指令（"status" 或 "next"/"playpause"... ），本視窗回一行 JSON 狀態後斷線。
+    Public Const WindowPipePrefix As String = "easyPreview Window "
+    Private windowPipeCts As CancellationTokenSource = Nothing
+
+    Private Sub StartWindowPipe()
+        If windowPipeCts IsNot Nothing Then Return
+        windowPipeCts = New CancellationTokenSource()
+        Dim token As CancellationToken = windowPipeCts.Token
+        Dim name As String = WindowPipePrefix & Process.GetCurrentProcess().Id
+        Task.Run(Function() RunRequestPipeAsync(name, token))
+    End Sub
+
+    Private Async Function RunRequestPipeAsync(pipeName As String, token As CancellationToken) As Task
+        Dim utf8 As New UTF8Encoding(False)
+        While Not token.IsCancellationRequested
+            Try
+                Using pipeServer As New NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous)
+                    Using token.Register(Sub() pipeServer.Dispose())
+                        Await pipeServer.WaitForConnectionAsync()
+                        Dim request As String
+                        Using reader As New StreamReader(pipeServer, utf8, False, 4096, leaveOpen:=True)
+                            request = Await reader.ReadLineAsync()
+                        End Using
+                        If request Is Nothing Then Continue While
+                        Dim reply As String = If(ParsePipeMessage(request).Command = "image",
+                            GetImageReply(), InvokeOnUi(Function() HandleWindowRequest(request)))
+                        Dim bytes As Byte() = utf8.GetBytes(If(reply, "{}") & vbLf)
+                        Await pipeServer.WriteAsync(bytes, 0, bytes.Length)
+                        Await pipeServer.FlushAsync()
+                        pipeServer.WaitForPipeDrain()
+                    End Using
+                End Using
+            Catch ex As Exception When token.IsCancellationRequested
+                Exit While
+            Catch ex As Exception
+                ' 對方中途斷線等：重新建立 pipe 繼續等下一個請求
+                Console.WriteLine("視窗 pipe 錯誤: " & ex.Message)
+            End Try
+        End While
+    End Function
+
+    Private Function InvokeOnUi(Of T)(func As Func(Of T)) As T
+        If IsDisposed OrElse Not IsHandleCreated Then Return Nothing
+        Try
+            Return CType(Invoke(func), T)
+        Catch ex As ObjectDisposedException
+            Return Nothing
+        End Try
+    End Function
+
+    ' 執行指令（status 以外的指令同遠端控制），回傳執行後的狀態 JSON
+    Private Function HandleWindowRequest(request As String) As String
+        remoteMessage = Nothing
+        Dim command As String = ParsePipeMessage(request).Command
+        If command = "items" Then Return GetItemsJson(ParsePipeMessage(request).Payload)
+        If command <> "status" Then HandleFilePipeMessage(request)
+        Return GetWindowStatusJson()
+    End Function
+
+    Private remoteMessage As String = Nothing   ' 這次指令要告訴手機的訊息（例如無法開啟的原因）
+    Private Const RemoteImageMaxSide As Integer = 2560
+
+    ' 正在顯示的 PictureBox 圖片；顯示影片、文字等其他內容時回傳 Nothing
+    Private Function GetShownImage() As Image
+        ' 圖片放大到 Form2 時 Form1 會隱藏，此時 PictureBox1.Visible 一定是 False
+        Dim shown As Boolean = PictureBox1.Visible OrElse (Not Me.Visible AndAlso Form2.Visible AndAlso Form2.PictureBox1.Visible)
+        If Not shown OrElse PictureBox1.Image Is Nothing Then Return Nothing
+        Try
+            ' 1x1 是還沒預覽任何圖片時的空白圖
+            Return If(PictureBox1.Image.Width > 1 OrElse PictureBox1.Image.Height > 1, PictureBox1.Image, Nothing)
+        Catch ex As ArgumentException
+            Return Nothing   ' 圖片已被 Dispose
+        End Try
+    End Function
+
+    ' 在 UI 執行緒複製（並縮小）圖片，JPEG 編碼留在背景執行緒，避免卡住視窗
+    Private Function GetImageReply() As String
+        Using copy As Bitmap = InvokeOnUi(Function() CopyShownImage())
+            If copy Is Nothing Then Return "{""image"":null}"
+            Using stream As New MemoryStream(), options As New EncoderParameters(1)
+                options.Param(0) = New EncoderParameter(Imaging.Encoder.Quality, 88L)
+                copy.Save(stream, ImageCodecInfo.GetImageEncoders().First(Function(c) c.FormatID = ImageFormat.Jpeg.Guid), options)
+                Return "{""image"":""" & Convert.ToBase64String(stream.ToArray()) & """}"
+            End Using
+        End Using
+    End Function
+
+    Private Function CopyShownImage() As Bitmap
+        Dim source As Image = GetShownImage()
+        If source Is Nothing Then Return Nothing
+        Dim scale As Double = Math.Min(1.0, RemoteImageMaxSide / Math.Max(source.Width, source.Height))
+        Dim copy As New Bitmap(Math.Max(1, CInt(source.Width * scale)), Math.Max(1, CInt(source.Height * scale)), PixelFormat.Format24bppRgb)
+        Using g As Graphics = Graphics.FromImage(copy)
+            g.Clear(Color.White)   ' JPEG 沒有透明
+            g.InterpolationMode = Drawing2D.InterpolationMode.HighQualityBicubic
+            g.PixelOffsetMode = Drawing2D.PixelOffsetMode.HighQuality
+            g.DrawImage(source, 0, 0, copy.Width, copy.Height)
+        End Using
+        Return copy
+    End Function
+
+    Private Function IsImageItem(item As String) As Boolean
+        If String.IsNullOrEmpty(item) Then Return False
+        If item.StartsWith("[Hydrus已匯入]") Then Return True
+        Dim dot As Integer = item.LastIndexOf("."c)
+        Return dot >= 0 AndAlso Not item.Contains("://") AndAlso Ext_judge(item.Substring(dot), "Images")
+    End Function
+
+    ' 用預設程式開啟 targetList 選取的項目。
+    ' 不經過 OnButton4Click：那會依目前勾選的單選鈕執行，可能變成刪除或移動
+    Private Sub OpenSelectedFromRemote()
+        Dim list As ListBox = GetRemoteList()
+        Dim index As Integer = list.SelectedIndex
+        If index < 0 Then
+            remoteMessage = "沒有選取項目"
+            Return
+        End If
+        Dim item As String = list.Items(index).ToString()
+        Dim target As String = Remove_label(item)
+        If Not (target.StartsWith("http", StringComparison.OrdinalIgnoreCase) OrElse
+                (target.Contains(":\") AndAlso (File.Exists(target) OrElse Directory.Exists(target)))) Then
+            remoteMessage = If(target.Contains(":\"), "找不到檔案", "這個項目不是電腦上的檔案（例如在壓縮檔裡），無法直接開啟")
+            Return
+        End If
+        remoteMessage = "已在電腦上開啟"
+        ' 啟動程式可能要等好幾秒，先回覆手機再開
+        BeginInvoke(Sub()
+                        Try
+                            Button4openFile({item}, New List(Of Integer) From {index})
+                        Catch ex As Exception
+                            MessageLabel.Text = "開啟失敗：" & ex.Message
+                        End Try
+                    End Sub)
+    End Sub
+
+    ' 手機顯示與操作的清單：目前的 targetList，沒有內容時退回 FileCollection
+    Private Function GetRemoteList() As ListBox
+        If targetList Is Nothing OrElse targetList.Items.Count = 0 Then Return FileCollection
+        Return targetList
+    End Function
+
+    ' 手機用的清單名稱；不認得的名稱回傳目前的清單
+    Private Function FindRemoteList(name As String) As ListBox
+        Select Case name.Trim().ToLowerInvariant()
+            Case "main" : Return FileCollection
+            Case "sub" : Return SubFileCollection
+            Case Else : Return GetRemoteList()
+        End Select
+    End Function
+
+    ' items@<main|sub>:<起點>:<數量>：清單的一段，給手機滑動瀏覽
+    Private Function GetItemsJson(payload As String) As String
+        Dim parts As String() = payload.Split(":"c)
+        Dim start, count As Integer
+        If parts.Length <> 3 OrElse Not Integer.TryParse(parts(1), start) OrElse Not Integer.TryParse(parts(2), count) Then Return "{}"
+        Dim list As ListBox = FindRemoteList(parts(0))
+        Dim names = list.Items.Cast(Of Object).Skip(Math.Max(0, start)).Take(count).Select(Function(i) i?.ToString())
+        Return JsonSerializer.Serialize(New With {.version = GetListVersion(list), .start = start, .names = names})
+    End Function
+
+    ' 清單內容的雜湊值：手機用來判斷已經載入的片段是否過期
+    Private Shared Function GetListVersion(list As ListBox) As Integer
+        Dim hash As Long = list.Items.Count
+        For Each item As Object In list.Items
+            hash = (hash * 31 + If(item?.ToString(), "").GetHashCode()) And &HFFFFFFFFFFL
+        Next
+        Return CInt(hash And &H7FFFFFFFL)
+    End Function
+
+    Private Function GetWindowStatusJson() As String
+        Dim state As String = "none"
+        Dim media As String = Nothing
+        If _mediaPlayer?.Media IsNot Nothing Then
+            Select Case _mediaPlayer.Media.State
+                Case VLCState.Playing : state = "playing"
+                Case VLCState.Paused : state = "paused"
+                Case VLCState.Opening, VLCState.Buffering : state = "loading"
+                Case Else : state = "stopped"
+            End Select
+            Try
+                media = Path.GetFileName(Uri.UnescapeDataString(New Uri(_mediaPlayer.Media.Mrl).LocalPath))
+            Catch
+                media = _mediaPlayer.Media.Mrl
+            End Try
+        End If
+        ' 選取項目的前後各 2 個（含自己），給手機顯示清單片段；沒有選取時給最前面 5 個
+        Dim neighbors As New List(Of Object)
+        Dim list As ListBox = GetRemoteList()
+        Dim selected As Integer = list.SelectedIndex
+        Dim center As Integer = If(selected >= 0, selected, 2)
+        For i As Integer = Math.Max(0, center - 2) To Math.Min(list.Items.Count - 1, center + 2)
+            neighbors.Add(New With {.index = i, .name = list.Items(i)?.ToString()})
+        Next
+        Dim status = New With {
+            .neighbors = neighbors,
+            .pid = Process.GetCurrentProcess().Id,
+            .title = Me.Text,
+            .path = PathComboBox.Text,
+            .item = list.SelectedItem?.ToString(),
+            .index = selected,
+            .count = list.Items.Count,
+            .listVersion = GetListVersion(list),
+            .list = If(list Is SubFileCollection, "sub", If(list Is FileCollection, "main", "other")),
+            .mainCount = FileCollection.Items.Count,
+            .subCount = SubFileCollection.Items.Count,
+            .itemIsImage = IsImageItem(Remove_label(list.SelectedItem?.ToString())),
+            .hasImage = GetShownImage() IsNot Nothing,
+            .message = remoteMessage,
+            .media = media,
+            .state = state,
+            .position = If(_mediaPlayer IsNot Nothing AndAlso state <> "none", CLng(_mediaPlayer.Time), -1L),
+            .length = If(_mediaPlayer IsNot Nothing AndAlso state <> "none", _mediaPlayer.Length, -1L),
+            .remote = remoteCts IsNot Nothing
+        }
+        Return JsonSerializer.Serialize(status)
+    End Function
+
+    Private Sub HandleRemoteMessage(message As String)
+        If ParsePipeMessage(message).Command = "release" Then
+            ReleaseRemotePipe()   ' 其他視窗接手了
+        Else
+            HandleFilePipeMessage(message)
+        End If
+    End Sub
 
     Private Sub UpdateCloseRecordPipe(enabled As Boolean)
         If enabled Then
@@ -358,11 +611,13 @@ Partial Public Class Form1
     End Function
 
     ' 共用的 pipe 伺服器迴圈：一次接一個連線，讀完整則訊息後交給 UI 執行緒處理
-    Private Async Function RunPipeServerAsync(pipeName As String, token As CancellationToken, handler As Action(Of String)) As Task
+    Private Async Function RunPipeServerAsync(pipeName As String, token As CancellationToken, handler As Action(Of String), Optional busyRetryMs As Integer = 2000, Optional maxBusyRetries As Integer = -1) As Task
+        Dim busyCount As Integer = 0
         While Not token.IsCancellationRequested
             Dim retryDelay As Integer = 0
             Try
                 Using pipeServer As New NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous)
+                    busyCount = 0
                     ' .NET Framework 的 WaitForConnectionAsync 不一定理會 token，取消時直接關閉 pipe 來中斷等待
                     Using token.Register(Sub() pipeServer.Dispose())
                         Await pipeServer.WaitForConnectionAsync()
@@ -377,7 +632,9 @@ Partial Public Class Form1
                 Exit While
             Catch ex As IOException
                 ' 同名 pipe 已被其他視窗佔用：稍後重試，對方關閉後就由本視窗接手
-                retryDelay = 2000
+                busyCount += 1
+                If maxBusyRetries >= 0 AndAlso busyCount > maxBusyRetries Then Exit While
+                retryDelay = busyRetryMs
             Catch ex As Exception
                 Dim msg As String = ex.Message
                 InvokeOnUi(Sub() PasswordBox.Items.Add("錯誤: " & msg))
@@ -417,11 +674,29 @@ Partial Public Class Form1
             Case "download"
                 DownloadButton_Click(New Object, EventArgs.Empty)
             Case "next"
+                targetList = GetRemoteList()
                 Next_Page(New Button With {.Text = "next"}, EventArgs.Empty)
             Case "previous"
+                targetList = GetRemoteList()
                 Next_Page(New Button With {.Text = "previous"}, EventArgs.Empty)
             Case "playpause"
                 PlayOrPause()
+            Case "open"
+                OpenSelectedFromRemote()
+            Case "select"
+                ' select@<index> 或 select@<main|sub>:<index>：選取第 index 個項目（會觸發預覽，同點一下）
+                ' 指定清單可避免手機畫面還沒更新、targetList 已經換掉時選錯清單
+                Dim parts As String() = msg.Payload.Split(":"c)
+                Dim list As ListBox = FindRemoteList(If(parts.Length > 1, parts(0), ""))
+                Dim index As Integer
+                If Integer.TryParse(parts.Last(), index) AndAlso index >= 0 AndAlso index < list.Items.Count Then
+                    list.ClearSelected()
+                    list.SelectedIndex = index
+                End If
+            Case "list"
+                ' list@main / list@sub：切換 targetList，不改變選取
+                Dim list As ListBox = FindRemoteList(msg.Payload)
+                If list.Items.Count > 0 Then targetList = list
             Case "showwindow"
                 BringToFront(Me)
             Case "connect"
