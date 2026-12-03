@@ -1017,16 +1017,22 @@ Public Class Form2
                     Await WaitForLoad()
                     Await browser.ExecuteScriptAsync($"document.getElementById('scform_srchtxt').value = '{fn}';")
                     Await browser.ExecuteScriptAsync("document.getElementById('scform_submit').click();")
-                Case "google鏡頭"
-                    browser.CoreWebView2.Navigate($"https://www.google.com/searchbyimage?image_url=https://easypreview.unified-storage.com/read-file?file={fn}")
-                Case "二次元画像詳細検索"
-                    Dim encodedTarget As String = fn.ToString() _
-                                             .Replace(" ", "%20") _
-                                             .Replace(":", "%3A") _
-                                             .Replace("\", "%5C")
-                    browser.CoreWebView2.Navigate($"https://ascii2d.net/search/url/https://easypreview.unified-storage.com/read-file?file={encodedTarget}")
-                Case "sauceNAO"
-                    browser.CoreWebView2.Navigate($"https://saucenao.com/search.php?db=999&url=https://easypreview.unified-storage.com/read-file?file={fn}")
+                Case "google鏡頭", "二次元画像詳細検索", "sauceNAO"
+                    ' /read-file 需要密碼，外部以圖搜圖服務改用 24 小時有效的分享連結
+                    Dim shareUrl As String = Await Form1.GetShareUrlAsync(fn)
+                    If String.IsNullOrEmpty(shareUrl) Then
+                        Form1.SubFileCollection.Items.Add($"取得分享連結失敗（網站伺服器有開嗎？）：{fn}")
+                        Continue For
+                    End If
+                    Dim encodedUrl As String = Uri.EscapeDataString(shareUrl)
+                    Select Case i
+                        Case "google鏡頭"
+                            browser.CoreWebView2.Navigate($"https://www.google.com/searchbyimage?image_url={encodedUrl}")
+                        Case "二次元画像詳細検索"
+                            browser.CoreWebView2.Navigate($"https://ascii2d.net/search/url/{encodedUrl}")
+                        Case Else
+                            browser.CoreWebView2.Navigate($"https://saucenao.com/search.php?db=999&url={encodedUrl}")
+                    End Select
                 Case "anime-sharing"
                     browser.CoreWebView2.Navigate("https://www.anime-sharing.com/search/")
                     Await WaitForLoad()

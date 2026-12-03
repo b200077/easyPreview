@@ -642,14 +642,18 @@ Partial Public Class Form1
         Next
     End Sub
 
-    Private Async Function GetShareUrlAsync(localPath As String) As Task(Of String)
+    ' 向本機網站伺服器要一個公開分享連結（24 小時有效）。
+    ' 直接打 127.0.0.1 不經 Cloudflare，伺服器才會視為本機請求而不需要密碼。
+    Private Const LocalShareApi As String = "http://127.0.0.1:5051/share"
+
+    Public Shared Async Function GetShareUrlAsync(localPath As String) As Task(Of String)
         Try
             Dim requestBody = New With {.share_file = localPath}
             Dim json As String = JsonSerializer.Serialize(requestBody)
             Dim content As New StringContent(json, Encoding.UTF8, "application/json")
 
             Dim response As HttpResponseMessage =
-            Await httpClient.PostAsync("https://easypreview.unified-storage.com/share", content)
+            Await httpClient.PostAsync(LocalShareApi, content)
 
             If Not response.IsSuccessStatusCode Then
                 Return Nothing
