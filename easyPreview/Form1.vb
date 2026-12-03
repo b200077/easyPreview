@@ -692,13 +692,69 @@ Partial Public Class Form1
         ' 組合檔案名稱和副檔名，例如inputjpg.png
         Dim preImagePath = recordPath & "clip圖像\" & fileName
         File.Delete(preImagePath)
-        Dim psi As New ProcessStartInfo With {
-            .FileName = "cmd.exe",
-            .Arguments = "/c nconvert -out png -q 50 -o """ & preImagePath & """ """ & curitem & """",
-            .WindowStyle = ProcessWindowStyle.Hidden
-        }
-        Process.Start(psi)
+        Create_thumbnail(curitem, preImagePath)
     End Sub
+
+    ''' <summary>
+    ''' 在背景用 nconvert 產生縮圖。
+    ''' nconvert 是 ANSI 程式，無法開啟含系統字碼頁以外字元的路徑 (例如繁體系統上的簡體字)，
+    ''' 且會把輸出檔名中的 % 和 # 當成代換符號，所以一律先輸出到暫存檔再搬到目的地。
+    ''' </summary>
+    Private Shared Sub Create_thumbnail(sourcePath As String, outputPath As String)
+        Task.Run(
+            Sub()
+                Dim tempBase = Path.Combine(Path.GetTempPath(), "easyPreview_" & Guid.NewGuid().ToString("N"))
+                Dim tempOutput = tempBase & ".png"
+                Dim tempInput As String = Nothing
+                Try
+                    Dim inputPath = sourcePath
+                    If Not Is_ansi_path(sourcePath) Then
+                        ' 不可使用 .clip 副檔名，否則檔案監看會把暫存檔加入清單；nconvert 會依內容判斷格式
+                        Dim ext = Path.GetExtension(sourcePath)
+                        If ext.Equals(".clip", StringComparison.OrdinalIgnoreCase) OrElse Not Is_ansi_path(ext) Then ext = ".tmp"
+                        tempInput = tempBase & "_src" & ext
+                        ' 允許來源檔仍被繪圖軟體開啟
+                        Using src As New FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite Or FileShare.Delete),
+                              dst As New FileStream(tempInput, FileMode.CreateNew, FileAccess.Write)
+                            src.CopyTo(dst)
+                        End Using
+                        inputPath = tempInput
+                    End If
+
+                    Dim psi As New ProcessStartInfo With {
+                        .FileName = "nconvert",
+                        .Arguments = "-out png -q 50 -o """ & tempOutput & """ """ & inputPath & """",
+                        .UseShellExecute = False,
+                        .CreateNoWindow = True
+                    }
+                    Using proc = Process.Start(psi)
+                        proc.WaitForExit()
+                    End Using
+
+                    If File.Exists(tempOutput) Then
+                        File.Delete(outputPath)
+                        File.Move(tempOutput, outputPath)
+                    Else
+                        Console.WriteLine("nconvert 無法產生縮圖: " & sourcePath)
+                    End If
+                Catch ex As Exception
+                    Console.WriteLine("產生縮圖失敗: " & sourcePath & " " & ex.Message)
+                Finally
+                    Try
+                        If tempInput IsNot Nothing Then File.Delete(tempInput)
+                        File.Delete(tempOutput)
+                    Catch ex As Exception
+                        Console.WriteLine("刪除暫存檔失敗: " & ex.Message)
+                    End Try
+                End Try
+            End Sub)
+    End Sub
+
+    ''' <summary>路徑是否能以系統 ANSI 字碼頁完整表示</summary>
+    Private Shared Function Is_ansi_path(filePath As String) As Boolean
+        Dim ansi = Encoding.Default
+        Return String.Equals(ansi.GetString(ansi.GetBytes(filePath)), filePath, StringComparison.Ordinal)
+    End Function
 
     Private Sub Add_to_record(sender As Object, e As EventArgs)
         Dim btn_name As String = CType(sender, ToolStripMenuItem).Text
@@ -2890,12 +2946,7 @@ Partial Public Class Form1
                 If Form2.Visible = True Then Form2.PictureBox1.Image = PictureBox1.Image
                 Transform_index_status_to_Form2()
             Else
-                Dim psi As New ProcessStartInfo With {
-                    .FileName = "cmd.exe",
-                    .Arguments = "/c nconvert -out png -q 50 -o """ & preImagePath & """ """ & curitem & """",
-                    .WindowStyle = ProcessWindowStyle.Hidden
-                }
-                Process.Start(psi)
+                Create_thumbnail(curitem, preImagePath)
             End If
 
             ' 建立一個 image 物件來讀取圖片檔案
