@@ -162,7 +162,7 @@ Partial Public Class Form1
 
         '取消關閉表單
         isclosing = True
-        If Not PathComboBox.Text.EndsWith("開啟.trf") Then
+        If Not suspending AndAlso Not PathComboBox.Text.EndsWith("開啟.trf") Then
             Form2.Store_trf_records(PathComboBox.Text, "openRecord", "開啟")
         End If
         'If Not CheckedListBox1_isCheck("Auto Save") Then Return
@@ -171,7 +171,7 @@ Partial Public Class Form1
 
         Refresh_backup()
         SaveASMRPlayRecord(FileCollection.SelectedItem)
-        SendPipeMessage($"add@{PathComboBox.Text}", "easyPreview CloseRecord")
+        If Not suspending Then SendPipeMessage($"add@{PathComboBox.Text}", "easyPreview CloseRecord")
         isclosing = False
 
     End Sub
@@ -286,7 +286,7 @@ Partial Public Class Form1
     End Sub
     Private Sub ProcessCommandArgs() Handles MyBase.Load
 
-        If Environment.GetCommandLineArgs().Length < 2 Then Return
+        If Environment.GetCommandLineArgs().Length < 2 OrElse IsRestoreLaunch() Then Return
         ' System.Threading.Thread.Sleep(500)
         commandargs = Environment.GetCommandLineArgs()(1)
 
@@ -404,7 +404,7 @@ Partial Public Class Form1
         remoteMessage = Nothing
         Dim command As String = ParsePipeMessage(request).Command
         If command = "items" Then Return GetItemsJson(ParsePipeMessage(request).Payload)
-        If command <> "status" Then HandleFilePipeMessage(request)
+        If command <> "status" AndAlso Not HandleSessionCommand(command) Then HandleFilePipeMessage(request)
         Return GetWindowStatusJson()
     End Function
 
@@ -557,6 +557,9 @@ Partial Public Class Form1
             .itemIsImage = IsImageItem(Remove_label(list.SelectedItem?.ToString())),
             .hasImage = GetShownImage() IsNot Nothing,
             .message = remoteMessage,
+            .restoring = restoring,
+            .session = restoredSession,
+            .restoreError = restoreError,
             .media = media,
             .state = state,
             .position = If(_mediaPlayer IsNot Nothing AndAlso state <> "none", CLng(_mediaPlayer.Time), -1L),
@@ -1229,6 +1232,7 @@ Partial Public Class Form1
         End If
         Return name
     End Function
+    Private removingRepeats As Integer = 0   ' 背景處理中的次數；結束時會把整份清單換掉
     Public Async Sub Delete_repeat_item()
         If CheckedListBox1_isCheck("取消自動刪除重複") Then Return
         Dim removeFromStart As Boolean = CheckedListBox1_isCheck("重複移到最底")
@@ -1240,7 +1244,13 @@ Partial Public Class Form1
         Dim items As List(Of String) = FileCollection.Items.Cast(Of String).ToList()
 
         ' 處理重複項目
-        Dim processedItems As List(Of String) = Await ProcessItemsAsync(items, removeFromStart)
+        Dim processedItems As List(Of String)
+        removingRepeats += 1
+        Try
+            processedItems = Await ProcessItemsAsync(items, removeFromStart)
+        Finally
+            removingRepeats -= 1
+        End Try
 
         ' 更新列表
         FileCollection.BeginUpdate()
